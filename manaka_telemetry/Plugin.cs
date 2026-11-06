@@ -215,13 +215,13 @@ namespace ManakaDGLab.Telemetry
                 Active = parts[4] == "1",
                 // This parser runs on the UDP receiver thread. Calling Unity APIs from
                 // that thread can crash IL2CPP, so keep clamping entirely in managed code.
-                StrengthA = Clamp(strengthA, 0f, 100f),
-                StrengthB = Clamp(strengthB, 0f, 100f),
+                StrengthA = Clamp(strengthA, 0f, 200f),
+                StrengthB = Clamp(strengthB, 0f, 200f),
                 PulseA = Clamp(pulseA, 0f, 1f),
                 PulseB = Clamp(pulseB, 0f, 1f),
                 Connections = parts[3] == "1" ? 1 : 0,
                 Activities = parts[4] == "1" ? 1 : 0,
-                Strengths = new float[] { Clamp(strengthA, 0, 100), Clamp(strengthB, 0, 100), 0, 0 },
+                Strengths = new float[] { Clamp(strengthA, 0, 200), Clamp(strengthB, 0, 200), 0, 0 },
                 Pulses = new float[] { Clamp(pulseA, 0, 1), Clamp(pulseB, 0, 1), 0, 0 },
                 ReceivedAt = Environment.TickCount64
             };
@@ -245,8 +245,9 @@ namespace ManakaDGLab.Telemetry
                 ReceivedAt = Environment.TickCount64
             };
             for (int i = 0; i < 4; i++) {
-                status.Strengths[i] = Clamp(values[10 + i], 0, i < 2 ? 100 : 200);
-                status.Caps[i] = Clamp(values[14 + i], 0, i < 2 ? 100 : 200);
+                // Third-party ceiling: the stock apps stop at 100, this fork allows 200.
+                status.Strengths[i] = Clamp(values[10 + i], 0, 200);
+                status.Caps[i] = Clamp(values[14 + i], 0, 200);
                 status.Pulses[i] = Clamp(values[18 + i], 0, 1);
             }
             return true;

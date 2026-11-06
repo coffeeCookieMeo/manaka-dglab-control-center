@@ -24,7 +24,7 @@ import uuid
 import websockets
 
 from . import audit
-from .dglab_bridge import DGLabBridge, clamp_strength
+from .dglab_bridge import DGLabBridge, MAX_STRENGTH, clamp_strength
 from .device_types import COYOTE_TYPES, OVC_TYPES, SUPPORTED_V4_TYPES
 
 
@@ -48,7 +48,7 @@ def protocol_strength(value: float, hard_cap: int, device_type: str) -> int:
         return 0
     if not math.isfinite(requested) or not math.isfinite(cap):
         return 0
-    return int(max(0.0, min(200.0, cap, requested)) // 10) * 10
+    return int(max(0.0, min(float(MAX_STRENGTH), cap, requested)) // 10) * 10
 
 
 def validate_v4_frames(frames: Iterable[str]) -> tuple[str, ...]:
@@ -139,6 +139,7 @@ class DGLabV4Bridge(DGLabBridge):
         self._public_devices: list[dict] = []
         self._last_device_state_signature = None
         self._last_discovery_signature = None
+        self._last_cap_snapshot = None
         self._previous_channel_reasons: dict[str, str] = {}
 
     def _build_qr_url(self) -> str:
@@ -354,12 +355,41 @@ class DGLabV4Bridge(DGLabBridge):
             self._emit("waiting", reason=reason, target_id=self.selected_client_id,
                        slot_id=self.selected_slot_id, device_type=self.device_type)
 
+    def _channel_cap_snapshot(self, device: dict) -> dict:
+        """APP-reported caps plus the comfortLimit breakdown behind them."""
+        state = device.get("slotState") if isinstance(device.get("slotState"), dict) else {}
+        snapshot = {}
+        for channel in ("A", "B"):
+            channel_state = state.get("channel" + channel)
+            channel_state = channel_state if isinstance(channel_state, dict) else {}
+            limit = channel_state.get("comfortLimit")
+            limit = limit if isinstance(limit, dict) else {}
+            snapshot[channel] = (
+                channel_intensity_limit(device, channel),
+                limit.get("comfortMax"), limit.get("absoluteMax"),
+                limit.get("overheat"), limit.get("overheatPercent"),
+            )
+        return snapshot
+
+    def _audit_caps(self, device: dict) -> None:
+        """Record why the APP cap moved; state transitions only, never per tick."""
+        snapshot = self._channel_cap_snapshot(device)
+        if snapshot == self._last_cap_snapshot:
+            return
+        self._last_cap_snapshot = snapshot
+        for channel, values in snapshot.items():
+            audit.record("socket.v4_caps", role=getattr(self, "role", "single"),
+                         channel=channel, intensity_max=values[0],
+                         comfort_max=values[1], absolute_max=values[2],
+                         overheat=values[3], overheat_percent=values[4])
+
     def _check_selected(self) -> None:
         if not self.selected_slot_id:
             return
         device = self._selected_device()
         props = device.get("props") if isinstance(device.get("props"), dict) else {}
         state = device.get("slotState") if isinstance(device.get("slotState"), dict) else {}
+        self._audit_caps(device)
         signature = (self.selected_client_id, self.selected_slot_id, self.device_type,
                      state.get("hasDevice"), props.get("connectState"),
                      props.get("intensityA"), props.get("intensityB"),
@@ -843,7 +873,7 @@ class DGLabV4Bridge(DGLabBridge):
         if self.device_type in COYOTE_TYPES and any(len(frame) != 16 for frame in (*a, *b)):
             raise ValueError("Coyote input requires four-sample V3 frames (8 bytes)")
         if self._loop is not None and self._loop.is_running():
-            cap = max(0, min(200 if self.device_type == "OVC_1" else 100, int(hard_cap)))
+            cap = max(0, min(MAX_STRENGTH, int(hard_cap)))
             token = self._producer_token()
             produced_at = time.monotonic()
             def apply(*values):

@@ -120,6 +120,8 @@ UDP_PORT = 45678
 COMMAND_PORT = 45679
 HUD_PORT = 45680
 STALE_SECONDS = 0.75
+# Third-party ceiling: stock DG-LAB apps expose 0..100, this fork allows 200.
+MAX_STRENGTH = 200
 DEFAULT_CUSTOM_POINTS = [0, 18, 48, 82, 100, 58, 20, 0, 0, 25, 68, 45, 15, 0, 0, 0]
 RECOMMENDED_MODS = (
     {
@@ -461,8 +463,8 @@ def build_hud_packet(
         "1" if visible else "0",
         "1" if connected else "0",
         "1" if active else "0",
-        f"{clamp(float(strength_a), 0, 100):.2f}",
-        f"{clamp(float(strength_b), 0, 100):.2f}",
+        f"{clamp(float(strength_a), 0, MAX_STRENGTH):.2f}",
+        f"{clamp(float(strength_b), 0, MAX_STRENGTH):.2f}",
         f"{clamp(float(pulse_a), 0, 1):.3f}",
         f"{clamp(float(pulse_b), 0, 1):.3f}",
         "END",
@@ -2762,8 +2764,8 @@ class ControlCenterBackend(V4DeviceBackend):
         if not 60 <= trigger_bpm < full_bpm <= 160:
             self._toast("心率范围无效", "开始 BPM 必须低于满幅 BPM，最高为 160")
             return False
-        if not 0 <= min_strength <= output_max <= 100 or not 1 <= hard_cap <= 100:
-            self._toast("强度范围无效", "必须满足：最低强度 ≤ 日常最高 ≤ 100，安全硬上限为 1–100")
+        if not 0 <= min_strength <= output_max <= MAX_STRENGTH or not 1 <= hard_cap <= MAX_STRENGTH:
+            self._toast("强度范围无效", f"必须满足：最低强度 ≤ 日常最高 ≤ {MAX_STRENGTH}，安全硬上限为 1–{MAX_STRENGTH}")
             return False
         if hard_cap > 30 and hard_cap > self.hard_cap_value and not confirmed_high_cap:
             self._toast("需要确认", "提高到 30 以上前，请确认个人可承受范围")

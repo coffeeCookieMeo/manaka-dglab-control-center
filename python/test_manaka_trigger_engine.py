@@ -177,8 +177,8 @@ class TriggerEngineTests(unittest.TestCase):
             full_bpm=150,
         )
         frame = engine.evaluate(packet(heartRate=180), dt=10.0)
-        self.assertEqual(engine.hard_cap, 100.0)
-        self.assertLessEqual(frame.strength_a, 100.0)
+        self.assertEqual(engine.hard_cap, 200.0)
+        self.assertLessEqual(frame.strength_a, 200.0)
 
 
 if __name__ == "__main__":

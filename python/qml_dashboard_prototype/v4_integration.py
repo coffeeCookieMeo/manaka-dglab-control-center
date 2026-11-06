@@ -329,8 +329,22 @@ class V4DeviceBackend(QObject):
             props = selected.get("props") if isinstance(selected.get("props"), dict) else {}
             reported = props.get("intensity" + ch, "—")
             display_limit = maximum if known_limit else "—"
-            parts.append(f"{ch}: {self._reason_text(reason) if reason else self._device_text('就绪', 'Ready')} · max {display_limit} · App {reported}")
+            parts.append(f"{ch}: {self._reason_text(reason) if reason else self._device_text('就绪', 'Ready')} · max {display_limit}{self._comfort_detail(selected, ch)} · App {reported}")
         return "\n".join(parts)
+
+    def _comfort_detail(self, device, channel):
+        """Spell out the comfortLimit numbers behind the APP's intensityMax."""
+        state = device.get("slotState") if isinstance(device.get("slotState"), dict) else {}
+        channel_state = state.get("channel" + channel)
+        channel_state = channel_state if isinstance(channel_state, dict) else {}
+        limit = channel_state.get("comfortLimit")
+        if not isinstance(limit, dict):
+            return ""
+        text = (self._device_text("舒适", "comfort") + f" {limit.get('comfortMax', '—')} / "
+                + self._device_text("绝对", "absolute") + f" {limit.get('absoluteMax', '—')}")
+        if limit.get("overheat"):
+            text += " · " + self._device_text("过热降额", "overheat")
+        return f"（{text}）"
 
     @Property(str, notify=devicesChanged)
     def coyoteChannelStatus(self):
