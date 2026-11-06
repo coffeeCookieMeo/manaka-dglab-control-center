@@ -101,6 +101,36 @@ class FailureTests(unittest.TestCase):
             engine.tick(now, rp=0, game_over=True)
         self.assertEqual(engine.state.failures, 1)
 
+    def test_full_npc_alert_counts_as_a_failure(self):
+        engine = EventEngine({**DEFAULTS, "failure": True, "failure_count": 1, "punish_seconds": 5})
+        now = 0.0
+        for _ in range(6):
+            now += 0.5
+            engine.tick(now, rp=0, game_over=False, alert=0.2)
+        self.assertEqual(engine.state.failures, 0)
+        # Gauge fills up once: one failure.
+        for _ in range(4):
+            now += 0.5
+            engine.tick(now, rp=0, game_over=False, alert=1.0)
+        self.assertEqual(engine.state.failures, 1)
+        self.assertFalse(engine.state.punishing)
+        # It has to drop below the clear threshold and fill again to recount.
+        now += 0.5
+        engine.tick(now, rp=0, game_over=False, alert=0.1)
+        now += 0.5
+        state = engine.tick(now, rp=0, game_over=False, alert=1.0)
+        self.assertTrue(state.punishing)
+        self.assertEqual(state.reason, "failure")
+
+    def test_rate_still_reports_while_paused(self):
+        engine = EventEngine({**DEFAULTS, "can_stop": True})
+        now = 0.0
+        for _ in range(12):
+            now += 0.1
+            state = engine.tick(now, rp=0.0, game_over=False, active=False)
+        self.assertIsNotNone(state.rp_rate)
+        self.assertEqual(state.rp_stall, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

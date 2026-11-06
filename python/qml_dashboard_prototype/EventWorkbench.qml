@@ -108,14 +108,15 @@ Item {
                     Hint { Layout.fillWidth: true; text: page.tr("RP 获取速度长期低于阈值时触发惩罚。", "Fires when the RP gain rate stays below the threshold.") }
                     Switch { checked: page.draft.can_stop === true; onToggled: page.change("can_stop", checked) }
                 }
+                Hint { text: page.tr("RP 增长通常很慢，阈值建议 0.1–2 RP/s。", "RP grows slowly; 0.1–2 RP/s is a useful range.") }
                 RowLayout {
                     Layout.fillWidth: true
                     Label { text: page.tr("速度阈值", "Rate threshold") }
                     Item { Layout.fillWidth: true }
-                    Text { text: (page.draft.rp_rate !== undefined ? page.draft.rp_rate : 0) + " RP/s"; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                    Text { text: Number(page.draft.rp_rate !== undefined ? page.draft.rp_rate : 0).toFixed(2) + " RP/s"; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
                 }
                 Slider {
-                    Layout.fillWidth: true; from: 0; to: 50; stepSize: 0.5
+                    Layout.fillWidth: true; from: 0; to: 10; stepSize: 0.1
                     value: page.draft.rp_rate !== undefined ? page.draft.rp_rate : 0
                     enabled: page.draft.can_stop === true
                     onMoved: page.change("rp_rate", Math.round(value * 10) / 10)
@@ -132,7 +133,7 @@ Item {
                     enabled: page.draft.can_stop === true
                     onMoved: page.change("rp_seconds", Math.round(value))
                 }
-                Hint { text: page.tr("当前：", "Now: ") + (page.rate < 0 ? "--" : page.rate.toFixed(1)) + " RP/s · " + page.stall.toFixed(1) + " / " + (page.draft.rp_seconds !== undefined ? page.draft.rp_seconds : 0) + " s" }
+                Hint { text: page.tr("当前：", "Now: ") + (page.rate < 0 ? "--" : page.rate.toFixed(2)) + " RP/s · " + page.stall.toFixed(1) + " / " + (page.draft.rp_seconds !== undefined ? page.draft.rp_seconds : 0) + " s" }
             }
 
             Card {

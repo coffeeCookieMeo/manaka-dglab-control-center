@@ -3379,19 +3379,19 @@ class ControlCenterBackend(V4DeviceBackend):
         if not (settings["can_stop"] or settings["failure"]):
             return
         state = self.event_state
-        visible = bool(self.game_hud_enabled_value and fresh and active)
+        visible = bool(self.game_hud_enabled_value and fresh)
         punishing = bool(state.punishing)
         seconds = int(round(state.remaining)) if punishing else 0
+        parts = []
+        if settings["can_stop"]:
+            rate = "--" if state.rp_rate is None else f"{state.rp_rate:.2f}"
+            parts.append(f"RP {rate}/s")
+            parts.append(f"STALL {state.rp_stall:.1f}/{settings['rp_seconds']}s")
+        if settings["failure"]:
+            parts.append(f"FAIL {state.failures}/{settings['failure_count']}")
+        text = " | ".join(parts)
         if punishing:
-            text = f"PUNISH {seconds}s"
-        else:
-            parts = []
-            if settings["can_stop"]:
-                rate = "--" if state.rp_rate is None else f"{state.rp_rate:.1f}"
-                parts.append(f"STOP {state.rp_stall:.1f}/{settings['rp_seconds']}s | {rate} RP/s")
-            if settings["failure"]:
-                parts.append(f"FAIL {state.failures}/{settings['failure_count']}")
-            text = " | ".join(parts)
+            text = f"PUNISH {seconds}s | " + text
         packet = (f"MANAKA_EVENT_V1|{self.hud_sequence}|{1 if visible else 0}|"
                   f"{1 if punishing else 0}|{seconds}|{text}|END")
         try:
@@ -3518,9 +3518,12 @@ class ControlCenterBackend(V4DeviceBackend):
         now = time.monotonic()
         active = not frame.safe_cut and self.telemetryOnline
         previous = self.event_state
-        state = self.events.tick(now, self.current_rp_value, bool(packet.get("gameOver")), active=active)
+        state = self.events.tick(now, self.current_rp_value, bool(packet.get("gameOver")),
+                                 active=active, alert=float(packet.get("maxNpcAlert", 0.0) or 0.0))
         settings = self.event_settings_value
         self.event_state = state
+        if state.failures > previous.failures:
+            self._log(f"失败计数：{state.failures}/{settings['failure_count']}（游戏失败或 NPC 警觉度满）")
         self.ovc_punish_level = (
             str(settings["ovc_level"]) if state.punishing and settings["ovc"] else ""
         )

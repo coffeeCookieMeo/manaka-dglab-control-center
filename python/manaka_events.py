@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 DEFAULTS = {
     "can_stop": False,
-    "rp_rate": 3.0,          # RP per second below this counts as stalled
+    "rp_rate": 0.1,          # RP per second below this counts as stalled
     "rp_seconds": 10.0,      # stalled time before the punishment fires
     "failure": False,
     "failure_count": 3,      # failures above this value fire the punishment
@@ -29,6 +29,10 @@ OVC_LEVELS = ("low", "medium", "high")
 REASONS = {"can-stop": "can-stop", "failure": "failure"}
 
 WINDOW_SECONDS = 1.0
+# The game reports the maximum NPC "strangeness" as 0..1; treat a full gauge
+# as a failure (the user cannot escape). 0.7 clears the edge latch.
+ALERT_FULL = 0.98
+ALERT_CLEAR = 0.7
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -45,7 +49,7 @@ def sanitize(raw) -> dict:
     for key in ("can_stop", "failure", "coyote", "ovc", "hud"):
         data[key] = bool(data[key])
     try:
-        data["rp_rate"] = round(_clamp(float(data["rp_rate"]), 0.0, 200.0), 1)
+        data["rp_rate"] = round(_clamp(float(data["rp_rate"]), 0.0, 50.0), 1)
     except (TypeError, ValueError):
         data["rp_rate"] = DEFAULTS["rp_rate"]
     try:
@@ -92,6 +96,7 @@ class EventEngine:
         self._stall = 0.0
         self._failures = 0
         self._previous_game_over = False
+        self._alert_full = False
 
     def configure(self, raw) -> None:
         self.settings = sanitize(raw)
@@ -102,12 +107,11 @@ class EventEngine:
         self._stall = 0.0
         self._failures = 0
         self._previous_game_over = False
+        self._alert_full = False
         self.state = EventState()
 
-    def _rate(self, now: float, rp: float, active: bool) -> float | None:
-        if not active:
-            self._samples.clear()
-            return None
+    def _rate(self, now: float, rp: float) -> float | None:
+        """RP per second over the last second; samples keep flowing while paused."""
         self._samples.append((now, float(rp)))
         while self._samples and now - self._samples[0][0] > WINDOW_SECONDS:
             self._samples.popleft()
@@ -124,19 +128,29 @@ class EventEngine:
         self.state.reason = reason
         self.state.punishing = True
 
-    def tick(self, now: float, rp: float, game_over: bool, *, active: bool = True) -> EventState:
+    def tick(self, now: float, rp: float, game_over: bool, *, active: bool = True,
+             alert: float = 0.0) -> EventState:
         settings = self.settings
         dt = 0.0 if self._last is None else _clamp(now - self._last, 0.0, 0.5)
         self._last = now
 
-        if game_over and not self._previous_game_over:
+        # A game-over edge or a full NPC alert gauge both count as one failure.
+        alert_full = bool(alert >= ALERT_FULL)
+        counted = bool(game_over and not self._previous_game_over)
+        if alert_full and not self._alert_full:
+            counted = True
+        if not alert_full and alert < ALERT_CLEAR:
+            self._alert_full = False
+        elif alert_full:
+            self._alert_full = True
+        if counted:
             self._failures += 1
             if settings["failure"] and self._failures > int(settings["failure_count"]):
                 self._failures = 0
                 self._start(now, "failure")
         self._previous_game_over = bool(game_over)
 
-        rate = self._rate(now, rp, active)
+        rate = self._rate(now, rp)
         punishing = now < self._until
         if active and not punishing and settings["can_stop"] and rate is not None:
             if rate < float(settings["rp_rate"]):
