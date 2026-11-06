@@ -80,6 +80,12 @@ namespace ManakaDGLab.Telemetry
         internal float[] Caps = new float[] { 30, 30, 30, 30 };
         internal float[] Pulses = new float[4];
         internal long ReceivedAt;
+        // Event banner (separate MANAKA_EVENT_V1 datagram on the same port).
+        internal bool EventVisible;
+        internal bool EventPunishing;
+        internal int EventSeconds;
+        internal string EventText = "";
+        internal long EventReceivedAt;
 
         internal HudStatus Copy()
         {
@@ -153,10 +159,24 @@ namespace ManakaDGLab.Telemetry
                     }
 
                     HudStatus parsed;
-                    if (TryParse(Encoding.ASCII.GetString(payload), out parsed))
+                    string text = Encoding.ASCII.GetString(payload);
+                    if (text.StartsWith("MANAKA_EVENT_V1|", StringComparison.Ordinal))
+                    {
+                        ApplyEventPacket(text);
+                        continue;
+                    }
+                    if (TryParse(text, out parsed))
                     {
                         lock (Gate)
                         {
+                            if (_status != null)
+                            {
+                                parsed.EventVisible = _status.EventVisible;
+                                parsed.EventPunishing = _status.EventPunishing;
+                                parsed.EventSeconds = _status.EventSeconds;
+                                parsed.EventText = _status.EventText;
+                                parsed.EventReceivedAt = _status.EventReceivedAt;
+                            }
                             _status = parsed;
                         }
                         if (!_loggedFirstPacket)
@@ -178,6 +198,28 @@ namespace ManakaDGLab.Telemetry
                 {
                     Plugin.PluginLog.LogWarning("HUD status receive failed: " + error.Message);
                 }
+            }
+        }
+
+        private static void ApplyEventPacket(string value)
+        {
+            string[] parts = (value ?? string.Empty).Split('|');
+            if (parts.Length != 7 || parts[6] != "END") return;
+            int visible, punishing, seconds;
+            if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out visible)
+                || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out punishing)
+                || !int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds))
+            {
+                return;
+            }
+            lock (Gate)
+            {
+                if (_status == null) _status = new HudStatus();
+                _status.EventVisible = visible != 0;
+                _status.EventPunishing = punishing != 0;
+                _status.EventSeconds = seconds;
+                _status.EventText = parts[5] ?? "";
+                _status.EventReceivedAt = Environment.TickCount64;
             }
         }
 

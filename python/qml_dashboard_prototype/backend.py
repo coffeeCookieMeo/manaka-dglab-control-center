@@ -31,6 +31,7 @@ from manaka_pulse_routing import sanitize_sources, route_frame, heart_rate_bands
 from manaka_devices import audit as device_audit
 from manaka_devices.hud_settings import build_packet as build_hud_v2
 from manaka_dropin_importer import DropInModImporter
+from manaka_events import DEFAULTS as EVENT_DEFAULTS, EventEngine, EventState, sanitize as sanitize_events
 from manaka_9527_importer import Pack9527Error, Pack9527Importer
 from manaka_mod_manager import ManakaModManager, ModManagerError
 from manaka_trigger_engine import ManakaTriggerEngine, RollingPeakLimiter, TriggerFrame, clamp
@@ -964,6 +965,7 @@ class ControlCenterBackend(V4DeviceBackend):
     progressChanged = Signal()
     waveChanged = Signal()
     configChanged = Signal()
+    eventsChanged = Signal()
     logsChanged = Signal()
     toastRequested = Signal(str, str)
     exitRequested = Signal()
@@ -1003,6 +1005,11 @@ class ControlCenterBackend(V4DeviceBackend):
         self.game_hud_enabled_value = bool(self.saved.get("game_hud_enabled", True))
         self.hud_sequence = 0
         self.hud_last_sent = 0.0
+        self.event_settings_value = sanitize_events(self.saved.get("events"))
+        self.events = EventEngine(self.event_settings_value)
+        self.event_state = EventState()
+        self.ovc_punish_level = ""
+        self._event_emit_at = 0.0
         self.ui_last_telemetry_emit = 0.0
         self.ui_page_index = 0
         try:
@@ -1484,6 +1491,52 @@ class ControlCenterBackend(V4DeviceBackend):
     @Property(int, notify=configChanged)
     def hardCap(self) -> int:
         return self.hard_cap_value
+
+    @Property("QVariantMap", notify=eventsChanged)
+    def eventSettings(self):
+        return dict(self.event_settings_value)
+
+    @Property("QVariantMap", notify=eventsChanged)
+    def eventState(self):
+        state, settings = self.event_state, self.event_settings_value
+        rate = state.rp_rate
+        return {
+            "punishing": bool(state.punishing),
+            "remaining": round(float(state.remaining), 1),
+            "reason": state.reason,
+            "rpRate": None if rate is None else round(float(rate), 2),
+            "rpStall": round(float(state.rp_stall), 1),
+            "failures": int(state.failures),
+            "canStop": bool(settings["can_stop"]),
+            "failure": bool(settings["failure"]),
+        }
+
+    @Slot("QVariantMap", result=bool)
+    def saveEventSettings(self, values) -> bool:
+        clean = sanitize_events(values)
+        self.event_settings_value = clean
+        self.events.configure(clean)
+        update_config({"events": clean})
+        self.eventsChanged.emit()
+        self.configChanged.emit()
+        self._log(
+            "事件设置已保存：Can't Stop "
+            + ("开" if clean["can_stop"] else "关")
+            + f"（<{clean['rp_rate']} RP/s 持续 {clean['rp_seconds']}s）"
+            + "，失败惩罚 " + ("开" if clean["failure"] else "关")
+            + f"（>{clean['failure_count']} 次）"
+            + f"，惩罚 {clean['punish_seconds']}s"
+        )
+        self._toast("事件设置已保存", "新的阈值立即生效")
+        return True
+
+    @Slot()
+    def resetEventCounters(self) -> None:
+        self.events.reset()
+        self.event_state = EventState()
+        self.eventsChanged.emit()
+        self._log("事件计数已清零")
+        self._toast("事件计数已清零", "累计时间与失败次数已重置")
 
     @Property(str, notify=configChanged)
     def waveMode(self) -> str:
@@ -2161,7 +2214,7 @@ class ControlCenterBackend(V4DeviceBackend):
 
     @Slot(int)
     def setActivePage(self, index: int) -> None:
-        self.ui_page_index = max(0, min(10, int(index)))
+        self.ui_page_index = max(0, min(11, int(index)))
         # Values continue updating while a page is hidden. Emit one snapshot on
         # entry so the newly visible page catches up without background churn.
         self.statusChanged.emit()
@@ -2178,6 +2231,8 @@ class ControlCenterBackend(V4DeviceBackend):
             self.devicesChanged.emit()
             self.ovcCatalogChanged.emit()
         elif self.ui_page_index == 5:
+            self.eventsChanged.emit()
+        elif self.ui_page_index == 6:
             self.progressChanged.emit()
 
     @Slot(str, result=bool)
@@ -3314,6 +3369,35 @@ class ControlCenterBackend(V4DeviceBackend):
         except OSError:
             # HUD is optional and must never interrupt output or telemetry.
             pass
+        self._publish_event_hud(active, fresh)
+
+    def _publish_event_hud(self, active: bool, fresh: bool) -> None:
+        """Second, tiny datagram: event banner state for the in-game HUD."""
+        settings = self.event_settings_value
+        if self.hud_socket is None or not settings["hud"]:
+            return
+        if not (settings["can_stop"] or settings["failure"]):
+            return
+        state = self.event_state
+        visible = bool(self.game_hud_enabled_value and fresh and active)
+        punishing = bool(state.punishing)
+        seconds = int(round(state.remaining)) if punishing else 0
+        if punishing:
+            text = f"PUNISH {seconds}s"
+        else:
+            parts = []
+            if settings["can_stop"]:
+                rate = "--" if state.rp_rate is None else f"{state.rp_rate:.1f}"
+                parts.append(f"STOP {state.rp_stall:.1f}/{settings['rp_seconds']}s | {rate} RP/s")
+            if settings["failure"]:
+                parts.append(f"FAIL {state.failures}/{settings['failure_count']}")
+            text = " | ".join(parts)
+        packet = (f"MANAKA_EVENT_V1|{self.hud_sequence}|{1 if visible else 0}|"
+                  f"{1 if punishing else 0}|{seconds}|{text}|END")
+        try:
+            self.hud_socket.sendto(packet.encode("ascii", "replace"), (UDP_HOST, HUD_PORT))
+        except OSError:
+            pass
 
     def _handle_dglab_event(self, payload: dict) -> None:
         event = str(payload.get("event", ""))
@@ -3388,6 +3472,7 @@ class ControlCenterBackend(V4DeviceBackend):
         self.current_rp_value = float(packet.get("currentRp", self.current_rp_value) or 0)
         self.expose_exp_value = int(packet.get("exposeExp", self.expose_exp_value) or 0)
         self.current_save_slot_value = int(packet.get("currentSaveSlot", self.current_save_slot_value))
+        self._tick_events(frame, packet)
         if not self.pending_progress_id:
             self.progress_editor_status_value = (
                 f"已读取手动存档槽位 {self.current_save_slot_value}"
@@ -3427,6 +3512,40 @@ class ControlCenterBackend(V4DeviceBackend):
             self.progress_editor_status_value = "写入失败：" + message
             self._log("存档修改失败：" + message)
             self._toast("修改失败", message)
+
+    def _tick_events(self, frame: TriggerFrame, packet: dict) -> None:
+        """Run the event rules once per telemetry packet."""
+        now = time.monotonic()
+        active = not frame.safe_cut and self.telemetryOnline
+        previous = self.event_state
+        state = self.events.tick(now, self.current_rp_value, bool(packet.get("gameOver")), active=active)
+        settings = self.event_settings_value
+        self.event_state = state
+        self.ovc_punish_level = (
+            str(settings["ovc_level"]) if state.punishing and settings["ovc"] else ""
+        )
+        if state.punishing and not previous.punishing:
+            label = "Can't Stop" if state.reason == "can-stop" else "失败惩罚"
+            seconds = int(settings["punish_seconds"])
+            self._log(f"事件触发：{label}，惩罚 {seconds} 秒")
+            self._toast("进入惩罚时间", f"{label} · {seconds} 秒")
+        elif previous.punishing and not state.punishing:
+            self._log("惩罚结束，恢复常规输出")
+        if state.punishing != previous.punishing or now - self._event_emit_at >= 0.1:
+            self._event_emit_at = now
+            self.eventsChanged.emit()
+
+    def _event_punishment(self):
+        """Waveform and strength forced while a punishment is running."""
+        settings = self.event_settings_value
+        state = self.event_state
+        if not state.punishing or not settings["coyote"]:
+            return None
+        if not (self.auto_output_enabled and self.device_connected_value):
+            return None
+        wave = self._waveform_from_key(str(settings["wave"]))
+        strength = min(float(settings["strength"]), float(self.hard_cap_value))
+        return wave, strength
 
     def _show_frame(self, frame: TriggerFrame) -> None:
         self.current_source_frame = frame
@@ -3473,6 +3592,16 @@ class ControlCenterBackend(V4DeviceBackend):
             # Do not count theoretical values while the device is disconnected
             # or manual output pause is active; the limiter follows real output.
             self.peak_limiter.reset()
+        punishment = self._event_punishment()
+        if punishment is not None:
+            punished_wave, punished_strength = punishment
+            if punished_wave is not None:
+                if self.current_wave_a is not punished_wave or self.current_wave_b is not punished_wave:
+                    self.current_wave_a = self.current_wave_b = punished_wave
+                    self.waveChanged.emit()
+                wave_a = wave_b = punished_wave
+            self.current_output_a = punished_strength
+            self.current_output_b = punished_strength
         if self.auto_output_enabled and self.bridge is not None:
             self.bridge.update_auto_outputs(
                 self.current_output_a if wave_a else 0,

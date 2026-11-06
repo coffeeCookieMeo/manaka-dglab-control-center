@@ -19,6 +19,7 @@ namespace ManakaDGLab.Telemetry
         }
         private static GameObject _root, _panel;
         private static Image _background;
+        private static Text _banner;
         private static readonly Cell[] Cells = new Cell[4];
         private static float _nextDraw, _nextSample;
         private static bool _wasVisible;
@@ -69,6 +70,17 @@ namespace ManakaDGLab.Telemetry
                 for (int bar = 0; bar < 5; bar++)
                     cell.Bars[bar].color = ratio > bar / 5f ? color : new Color(color.r, color.g, color.b, .13f);
             }
+            bool eventFresh = status.EventVisible && !string.IsNullOrEmpty(status.EventText)
+                && Environment.TickCount64 - status.EventReceivedAt <= 1500;
+            if (_banner != null) {
+                _banner.gameObject.SetActive(eventFresh);
+                if (eventFresh) {
+                    _banner.text = status.EventText;
+                    _banner.color = status.EventPunishing
+                        ? new Color(1f, .35f, .38f, 1f)
+                        : new Color(1f, .86f, .6f, .95f);
+                }
+            }
         }
 
         private static bool Has(HudStatus status, int flag) { return (status.Flags & flag) != 0; }
@@ -98,7 +110,15 @@ namespace ManakaDGLab.Telemetry
             left = Mathf.Clamp(left, 0, Mathf.Max(0, viewWidth - width));
             top = Mathf.Clamp(top, 0, Mathf.Max(0, viewHeight - height));
             Set(_background.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(left, -top), new Vector2(width, height));
-            _background.color = new Color(.08f, .025f, .08f, status.Opacity / 100f);
+            _background.color = status.EventPunishing
+                ? new Color(.26f, .03f, .07f, Mathf.Min(0.9f, status.Opacity / 100f + .35f))
+                : new Color(.08f, .025f, .08f, status.Opacity / 100f);
+            if (_banner != null) {
+                Set(_banner.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1),
+                    new Vector2(left + 6f * scale, -(top + height + 4f * scale)),
+                    new Vector2(Mathf.Max(60, width - 12f * scale), 20f * scale));
+                _banner.fontSize = Mathf.Max(8, Mathf.RoundToInt(12 * scale));
+            }
             int index = 0;
             for (int i = 0; i < 4; i++) {
                 Cell cell = Cells[i];
@@ -163,6 +183,8 @@ namespace ManakaDGLab.Telemetry
                         Set(cell.Bars[j].rectTransform, new Vector2(.53f + j * .08f, .1f), new Vector2(.58f + j * .08f, .25f + j * .07f), new Vector2(.5f, 0), Vector2.zero, Vector2.zero);
                     }
                 }
+                _banner = Text("EventBanner", _panel.transform, "", font, 12, new Color(1f, .86f, .6f, .95f));
+                _banner.alignment = TextAnchor.MiddleLeft;
                 _layout = ""; _panel.SetActive(false);
             } catch (Exception error) { Plugin.PluginLog.LogError("Custom HUD: " + error.Message); Destroy(); }
         }
@@ -192,7 +214,7 @@ namespace ManakaDGLab.Telemetry
         }
         internal static void Destroy() {
             if (_root != null) UnityEngine.Object.Destroy(_root);
-            _root = _panel = null; _layout = ""; _wasVisible = false;
+            _root = _panel = null; _banner = null; _layout = ""; _wasVisible = false;
         }
     }
 }

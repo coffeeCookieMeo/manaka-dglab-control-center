@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$DistPath = '',
     [string]$PythonPath = ''
@@ -115,6 +115,7 @@ try {
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\ThemedComboBox.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\OvcWavePicker.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\StatusGlow.qml');qml" `
+        --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\EventWorkbench.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\WorkbenchButton.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\WorkbenchSpinBox.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\OvcChannelDialog.qml');qml" `

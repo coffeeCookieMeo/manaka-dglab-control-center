@@ -651,6 +651,12 @@ class V4DeviceBackend(QObject):
             self._enter_game_standby("ovc", "telemetry-stale")
         self.ovc_frame = self.ovc_planner.evaluate(self.last_packet, self.ovc_profile, self.ovcWaveforms,
                             now=now, fresh=fresh and not self.ovc_waiting_for_game, authorized=self.ovc_enabled and self.ovc_connected)
+        punish_level = getattr(self, "ovc_punish_level", "")
+        if punish_level and self.ovc_enabled:
+            forced = int(self.ovc_profile.get(punish_level, 0) or 0)
+            if forced > 0:
+                self.ovc_frame["A"]["strength"] = forced
+                self.ovc_frame["B"]["strength"] = forced
         mode, a, b, gate = (self.ovc_frame["mode"], self.ovc_frame["A"]["strength"], self.ovc_frame["B"]["strength"], self.ovc_frame["gate"])
         if self.ovc_enabled and self.ovc_waiting_for_game:
             gate = "waiting-for-game"

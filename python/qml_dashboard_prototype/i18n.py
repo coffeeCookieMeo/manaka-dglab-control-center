@@ -12,6 +12,8 @@ EN: dict[str, str] = {
     "设置": "Settings",
     "外观、语言与通用偏好": "Appearance, language and general preferences",
     "负鼠工作台": "Opossum",
+    "事件": "Events",
+    "RP 停滞与失败次数触发的惩罚事件": "Punishments driven by stalled RP or repeated failures",
     "全部停止": "Stop All",
     "安装游戏插件，选择 V3 或 V4 连接": "Install the game plugin and choose V3 or V4",
     "跟随游戏振动器档位，独立控制负鼠": "Follow the game's vibrator mode with independent Opossum output",

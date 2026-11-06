@@ -1,12 +1,24 @@
 # Manaka × DG-LAB 控制中心 1.1.1-thirdparty-1.0
 
-基于上游 v1.1.1 的第三方构建，主线改动只有一件事：**把强度上限从 100 提到 200**，
-链路从界面、协议一直到游戏内 HUD 全部对齐。
+基于上游 v1.1.1 的第三方构建。主线改动：**把强度上限从 100 提到 200**（界面、协议、
+游戏内 HUD 全链路），并新增**事件惩罚页**（Can't Stop / 失败惩罚）。
 
 > 非官方构建。上游发行版与官方 App 的上限仍是 0–100；本构建适合已确认自家 App /
 > 硬件可用更高上限的用户自行试用。实体体感未经系统性实测。
 
 ## 中文
+
+### 事件页（新增）
+- 位于侧栏「负鼠工作台」下方的平级页面「事件」，两个规则可独立开关、可同时启用。
+- **Can't Stop 模式**：按每秒 RP 获取量判定，速度低于「速度阈值」并累计超过
+  「累计低速时长」后触发惩罚。两个阈值都可在页面上拖动调整。
+- **失败惩罚模式**：失败次数超过阈值（默认 3 次）时触发惩罚。
+- 惩罚内容可选：郊狼波形（任意预设 / 自定义波形，可开关）、惩罚强度、
+  负鼠档位（低/中/高，可开关）、惩罚时长（倒计时结束即结束惩罚）。
+- 触发时 A/B 通道强制使用所选波形与强度（仍受安全硬上限与 App 上限裁剪），
+  负鼠在两个通道上使用所选档位强度；倒计时结束后自动恢复常规输出。
+- 事件状态可显示在游戏 HUD：Can't Stop 显示累计时间与当前 RP/s；失败模式显示
+  当前次数；惩罚期间 HUD 底色变红并显示剩余倒计时。
 
 ### 上限与预设
 - 新增快速预设 **「极限 · 30–200」**：一次填好触发区间与强度范围，并把安全硬上限设为 200。
@@ -42,8 +54,25 @@
 
 ## English
 
-Fork of upstream v1.1.1 with one theme: raise the strength ceiling from 100 to
-200 across the UI, both protocol adapters and the in-game HUD.
+Fork of upstream v1.1.1: raise the strength ceiling from 100 to 200 across the
+UI, both protocol adapters and the in-game HUD, plus a new event page.
+
+### Event page (new)
+- Sibling page "Events" right below the Opossum workbench. Both rules are
+  independent toggles and may run together.
+- **Can't Stop**: tracks RP gained per second; when the rate stays below the
+  adjustable threshold for longer than the adjustable stall time, the
+  punishment fires.
+- **Failure punishment**: fires once the failure count passes its threshold.
+- Punishment content is configurable: coyote waveform (any preset or custom
+  curve, switchable), punishment strength, Opossum level (low/medium/high,
+  switchable) and punishment length (the countdown ends the punishment).
+- While active, A/B are forced to the chosen waveform and strength (still
+  clipped by the hard cap and the APP limit) and the Opossum uses the chosen
+  level on both channels; normal output resumes when the countdown ends.
+- Event state can be shown in the in-game HUD: the stall timer and current
+  RP/s, the failure count, and during a punishment a red panel with the
+  remaining seconds.
 
 - New quick preset "Extreme · 30–200" (also raises the hard cap to 200); both
   strength sliders now allow 0–200.

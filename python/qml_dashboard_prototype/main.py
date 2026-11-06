@@ -28,6 +28,7 @@ PAGE_SCREENSHOT_NAMES = (
     "personalization",
     "waveforms",
     "opossum",
+    "events",
     "save-tools",
     "mods",
     "workshop",

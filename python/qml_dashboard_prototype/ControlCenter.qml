@@ -26,13 +26,14 @@ ApplicationWindow {
         const languageDependency = backend.language
         return backend.translate(source)
     }
-    property var pageTitles: [t("实时仪表盘"), t("设备与游戏"), t("个性化范围"), t("波形工作台"), t("负鼠工作台"), t("存档工具"), t("Mod 管理器"), t("创意工坊"), t("NPC 语音"), t("事件记录"), t("设置")]
+    property var pageTitles: [t("实时仪表盘"), t("设备与游戏"), t("个性化范围"), t("波形工作台"), t("负鼠工作台"), t("事件"), t("存档工具"), t("Mod 管理器"), t("创意工坊"), t("NPC 语音"), t("事件记录"), t("设置")]
     property var pageSubtitles: [
         t("游戏状态、心率与设备输出总览"),
         t("安装游戏插件，选择 V3 或 V4 连接"),
         t("设置心率映射范围与安全硬上限"),
         t("选择官方预设或创建自定义波形"),
         t("跟随游戏振动器档位，独立控制负鼠"),
+        t("RP 停滞与失败次数触发的惩罚事件"),
         t("安全修改当前存档的经验值与游戏货币"),
         t("管理你已有的插件、V1 任务与 V2 功能包"),
         t("从原作者页面发现任务、插件与工具"),
@@ -414,15 +415,16 @@ ApplicationWindow {
                 NavItem { targetPage: 2; iconText: "◫"; label: root.t("个性化范围") }
                 NavItem { targetPage: 3; iconText: "〰"; label: root.t("波形工作台") }
                 NavItem { targetPage: 4; iconText: "≈"; label: root.t("负鼠工作台") }
+                NavItem { targetPage: 5; iconText: "⚡"; label: root.t("事件") }
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; Layout.topMargin: 7; Layout.bottomMargin: 7; color: root.border }
-                NavItem { targetPage: 5; iconText: "✦"; label: root.t("存档工具") }
-                NavItem { targetPage: 6; iconText: "⬡"; label: root.t("Mod 管理器") }
-                NavItem { targetPage: 7; iconText: "✧"; label: root.t("创意工坊") }
+                NavItem { targetPage: 6; iconText: "✦"; label: root.t("存档工具") }
+                NavItem { targetPage: 7; iconText: "⬡"; label: root.t("Mod 管理器") }
+                NavItem { targetPage: 8; iconText: "✧"; label: root.t("创意工坊") }
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; Layout.topMargin: 7; Layout.bottomMargin: 7; color: root.border }
-                NavItem { targetPage: 8; iconText: "♫"; label: root.t("NPC 语音") }
-                NavItem { targetPage: 9; iconText: "◎"; label: root.t("事件记录") }
+                NavItem { targetPage: 9; iconText: "♫"; label: root.t("NPC 语音") }
+                NavItem { targetPage: 10; iconText: "◎"; label: root.t("事件记录") }
                 Item { Layout.fillHeight: true }
-                NavItem { targetPage: 10; iconText: "⚙"; label: root.t("设置") }
+                NavItem { targetPage: 11; iconText: "⚙"; label: root.t("设置") }
                 Rectangle {
                     Layout.fillWidth: true; Layout.preferredHeight: 98; radius: 17
                     color: Qt.rgba((backend.telemetryOnline ? green : amber).r, (backend.telemetryOnline ? green : amber).g, (backend.telemetryOnline ? green : amber).b, darkMode ? 0.08 : 0.09)
@@ -935,6 +937,9 @@ ApplicationWindow {
 
                     // Independent Opossum workbench ---------------------------
                     OvcWorkbench { theme: root; onConnectionSettingsRequested: root.pageIndex = 1 }
+
+                    // Event punishments ---------------------------------------
+                    EventWorkbench { theme: root }
 
                     // Progress / save editor ----------------------------------
                     Item {
