@@ -3543,7 +3543,7 @@ class ControlCenterBackend(V4DeviceBackend):
             device_audit.record("events.rp", rp=round(self.current_rp_value, 2),
                                 earn=round(self.earn_rp_value, 3),
                                 rate=None if state.rp_rate is None else round(state.rp_rate, 3),
-                                stall=round(state.rp_stall, 2))
+                                stall=round(state.rp_stall, 2), stage=stage)
         self.ovc_punish_level = (
             str(settings["ovc_level"])
             if state.punishing and settings["ovc"] and self.event_output_active else ""

@@ -18,10 +18,11 @@ class SanitizeTests(unittest.TestCase):
     def test_unknown_payload_falls_back_to_defaults(self):
         self.assertEqual(sanitize(None), DEFAULTS)
 
-    def test_home_stage_matching_ignores_suburbs(self):
-        self.assertTrue(is_home_stage("Residence"))
-        self.assertTrue(is_home_stage("residence"))
-        self.assertFalse(is_home_stage("Suburbs"))
+    def test_home_stage_is_the_apartment_only(self):
+        self.assertTrue(is_home_stage("Apart"))
+        self.assertTrue(is_home_stage("apart"))
+        self.assertFalse(is_home_stage("Residence"))   # 住宅区, the map outside
+        self.assertFalse(is_home_stage("Suburbs"))     # unused legacy enum
         self.assertFalse(is_home_stage(""))
         self.assertFalse(is_home_stage(None))
 
@@ -94,6 +95,11 @@ class CanStopTests(unittest.TestCase):
 
 
 class HomeTests(unittest.TestCase):
+    """自宅 is the Apart stage; Residence is the 住宅区 map outside."""
+
+    HOME = "Apart"
+    OUTSIDE = "Residence"
+
     def engine(self, **overrides):
         settings = {**DEFAULTS, "can_stop": True, "rp_rate": 5.0, "rp_seconds": 3,
                     "punish_seconds": 10, "failure": True, "home_rp_check": True,
@@ -106,16 +112,16 @@ class HomeTests(unittest.TestCase):
         now = 0.0
         for _ in range(20):
             now += 0.1
-            state = engine.tick(now, rp=0.0, game_over=False, stage="Suburbs")
+            state = engine.tick(now, rp=0.0, game_over=False, stage=self.OUTSIDE)
         self.assertGreater(state.rp_stall, 0.0)
         now += 0.1
-        state = engine.tick(now, rp=0.0, game_over=False, stage="Residence")
+        state = engine.tick(now, rp=0.0, game_over=False, stage=self.HOME)
         self.assertTrue(state.at_home)
         self.assertEqual(state.rp_stall, 0.0)
         # Back outside: the timer starts from zero again.
         for _ in range(5):
             now += 0.1
-            state = engine.tick(now, rp=0.0, game_over=False, stage="Suburbs")
+            state = engine.tick(now, rp=0.0, game_over=False, stage=self.OUTSIDE)
         self.assertLess(state.rp_stall, 1.0)
 
     def test_running_punishment_is_dropped_at_home(self):
@@ -123,21 +129,21 @@ class HomeTests(unittest.TestCase):
         now = 0.0
         for _ in range(20):
             now += 0.1
-            state = engine.tick(now, rp=0.0, game_over=False, stage="Suburbs")
+            state = engine.tick(now, rp=0.0, game_over=False, stage=self.OUTSIDE)
             if state.punishing:
                 break
         self.assertTrue(state.punishing)
         now += 0.1
-        state = engine.tick(now, rp=0.0, game_over=False, stage="Residence")
+        state = engine.tick(now, rp=0.0, game_over=False, stage=self.HOME)
         self.assertFalse(state.punishing)
         self.assertEqual(state.remaining, 0.0)
 
-    def test_suburbs_is_not_home(self):
+    def test_residence_is_the_neighbourhood_not_home(self):
         engine = self.engine()
         now = 0.0
         for _ in range(20):
             now += 0.1
-            state = engine.tick(now, rp=0.0, game_over=False, stage="Suburbs")
+            state = engine.tick(now, rp=0.0, game_over=False, stage=self.OUTSIDE)
         self.assertFalse(state.at_home)
         self.assertGreater(state.rp_stall, 0.0)
 
@@ -146,15 +152,15 @@ class HomeTests(unittest.TestCase):
         now = 0.0
         # Leave home with 100 earned RP, only gain 4 while outside.
         earn = 100.0
-        engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         for _ in range(5):
             now += 0.1
             earn += 0.8
-            state = engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+            state = engine.tick(now, rp=earn, game_over=False, stage=self.OUTSIDE, earn_rp=earn)
         self.assertTrue(state.outside)
         self.assertAlmostEqual(state.outside_earned, 4.0, delta=0.1)
         now += 0.1
-        state = engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        state = engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         self.assertTrue(state.home_rp_failed)
         self.assertEqual(state.failures, 1)
         self.assertTrue(state.punishing)
@@ -164,13 +170,13 @@ class HomeTests(unittest.TestCase):
         engine = self.engine(target_rp=3.0)
         now = 0.0
         earn = 50.0
-        engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         for _ in range(10):
             now += 0.1
             earn += 0.5
-            engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+            engine.tick(now, rp=earn, game_over=False, stage=self.OUTSIDE, earn_rp=earn)
         now += 0.1
-        state = engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        state = engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         self.assertFalse(state.home_rp_failed)
         self.assertEqual(state.failures, 0)
         self.assertFalse(state.punishing)
@@ -184,9 +190,9 @@ class HomeTests(unittest.TestCase):
         for _ in range(4):
             now += 0.1
             earn += 0.5
-            engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+            engine.tick(now, rp=earn, game_over=False, stage=self.OUTSIDE, earn_rp=earn)
         now += 0.1
-        state = engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        state = engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         self.assertFalse(state.home_rp_failed)
         self.assertEqual(state.failures, 0)
         self.assertFalse(state.punishing)
@@ -195,18 +201,18 @@ class HomeTests(unittest.TestCase):
         engine = self.engine(target_rp=10.0, failure_count=99)
         now = 0.0
         earn = 0.0
-        engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         for _ in range(5):
             now += 0.1
             earn += 4.0
-            engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+            engine.tick(now, rp=earn, game_over=False, stage=self.OUTSIDE, earn_rp=earn)
         now += 0.1
-        engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         # Second trip: the counter starts again instead of keeping 20 RP.
         for _ in range(2):
             now += 0.1
             earn += 1.0
-            state = engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+            state = engine.tick(now, rp=earn, game_over=False, stage=self.OUTSIDE, earn_rp=earn)
         self.assertAlmostEqual(state.outside_earned, 2.0, delta=0.1)
 
     def test_home_check_can_be_disabled(self):
@@ -214,9 +220,9 @@ class HomeTests(unittest.TestCase):
         now = 0.0
         earn = 0.0
         now += 0.1
-        engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+        engine.tick(now, rp=earn, game_over=False, stage=self.OUTSIDE, earn_rp=earn)
         now += 0.1
-        state = engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        state = engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         self.assertFalse(state.home_rp_failed)
         self.assertEqual(state.failures, 0)
 
@@ -343,9 +349,10 @@ class EventHudPacketTests(unittest.TestCase):
         f = self.parts(event_hud_packet(1, self.settings(), punishing, True))
         self.assertEqual(f[3], "1")
         self.assertEqual(f[4], "8")
-        self.assertEqual(f[12], "2")          # the failure box owns the countdown
-        self.assertEqual(f[6], "0.31 RP/s")   # the rate box keeps its value
-        self.assertIn("8秒", f[10])
+        self.assertEqual(f[12], "0")           # 失败惩罚 has no countdown to flag
+        self.assertEqual(f[6], "0.31 RP/s")    # the rate box keeps its value
+        self.assertNotIn("秒", f[10])
+        self.assertIn("惩罚中", f[10])
 
     def test_no_urgent_when_nothing_is_close(self):
         calm = self.state(rp_stall=1.0)

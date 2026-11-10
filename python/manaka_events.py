@@ -9,13 +9,13 @@ Two independent modes:
 * 不刷RP就会死 (``can_stop``) -- while the RP gain rate stays below the
   threshold for long enough, a punishment fires.
 * 失败惩罚 (``failure``) -- game over, a full NPC alert gauge, or returning to
-  the private home (``Residence``) without enough RP earned during the trip
+  the private home (``Apart``) without enough RP earned during the trip
   each count one failure; more failures than ``failure_count`` fires it.
 
-At home (``Residence`` only -- ``Suburbs`` is the 住宅区/郊外 map, not home)
-the RP-or-die countdown is hidden and cleared, and every punishment is
-suppressed except the home-return one, which fires the moment the player walks
-back in.
+At home (``Apart`` only -- ``Residence`` is the 住宅区 neighbourhood outside and
+``Suburbs`` is an unused legacy enum) the RP-or-die countdown is hidden and
+cleared, and every punishment is suppressed except the home-return one, which
+fires the moment the player walks back in.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ WINDOW_SECONDS = 1.0
 ALERT_FULL = 0.98
 ALERT_CLEAR = 0.7
 # Only the private home pauses the rules; everything else is the field.
-HOME_STAGES = {"residence", "home"}
+HOME_STAGES = {"apart", "apartment", "home"}
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -96,11 +96,18 @@ def sanitize(raw) -> dict:
 
 
 def is_home_stage(stage) -> bool:
-    """True only for the private home, never for Suburbs (住宅区/郊外)."""
+    """True only for the private home.
+
+    ``Apart`` (公寓) is the player's own flat: the game documentation lists the
+    stages that are really used as None / Apart / Convenience / FashionShop /
+    Residence / ShoppingMall / StationFront / Park / Mansion, and ``Residence``
+    is the 住宅区 neighbourhood outside, so it must never count as home.
+    ``Suburbs`` is an unused legacy enum whose label is 住宅街.
+    """
     name = str(stage or "").strip().casefold()
     if not name:
         return False
-    return name in HOME_STAGES or name.endswith(" residence") or name.endswith("/residence")
+    return name in HOME_STAGES or name.endswith(" apart") or name.endswith("/apart")
 
 
 @dataclass
@@ -339,12 +346,12 @@ def event_hud_packet(sequence: int, settings, state, visible: bool) -> str:
         value_b = f"{state.failures}/{int(settings['failure_count'])}"
         home_check = bool(settings["home_rp_check"])
         target = float(settings["target_rp"])
-        if punishing and reason in {"failure", "home"}:
-            urgent = 2 if seconds <= 10 else 0
-            if home_check:
-                meta_b = f"{seconds}秒 · 回家 {state.last_trip_earned:.1f}/{target:.1f}"
-            else:
-                meta_b = f"{seconds}秒 · 惩罚中"
+        if punishing:
+            # 失败惩罚 has no countdown of its own; only the RP-or-die box ever
+            # shows one. The failure box just reports the state and the trip.
+            meta_b = "惩罚中"
+            if home_check and state.last_trip_earned:
+                meta_b += f" · 回家 {state.last_trip_earned:.1f}/{target:.1f}"
         elif home_check:
             if at_home:
                 meta_b = (f"回家 {state.last_trip_earned:.1f}/{target:.1f}"

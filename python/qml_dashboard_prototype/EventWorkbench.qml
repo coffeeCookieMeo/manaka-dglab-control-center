@@ -21,7 +21,11 @@ Item {
     readonly property real stall: state.rpStall !== undefined ? state.rpStall : 0
     readonly property real stallTarget: draft.rp_seconds !== undefined ? draft.rp_seconds : 0
     readonly property real toTrigger: Math.max(0, stallTarget - stall)
-    readonly property bool urgent: punishing ? (remain > 0 && remain <= 10) : (!atHome && stall > 0 && toTrigger <= 10)
+    // Only 不刷RP就会死 owns a countdown; 失败惩罚 has none, per the rule set.
+    readonly property bool rpPunishing: punishing && state.reason === "can-stop"
+    readonly property bool urgent: rpPunishing
+                                    ? (remain > 0 && remain <= 10)
+                                    : (!punishing && !atHome && stall > 0 && toTrigger <= 10)
     readonly property int failures: state.failures !== undefined ? state.failures : 0
     readonly property real outsideEarned: state.outsideEarned !== undefined ? state.outsideEarned : 0
     readonly property real lastTripEarned: state.lastTripEarned !== undefined ? state.lastTripEarned : 0
@@ -114,6 +118,11 @@ Item {
                     color: page.t.fg; font.family: "Microsoft YaHei UI"; font.pixelSize: 16; font.weight: Font.DemiBold
                 }
                 Item { Layout.fillWidth: true }
+                Text {
+                    text: page.tr("当前场景 ", "Stage ") + backend.stage
+                    color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 10
+                    visible: backend.stage !== "—"
+                }
                 Rectangle {
                     radius: 12; implicitHeight: 28; implicitWidth: banner.implicitWidth + 22
                     color: page.punishing ? Qt.rgba(page.t.red.r, page.t.red.g, page.t.red.b, 0.18) : Qt.rgba(page.t.green.r, page.t.green.g, page.t.green.b, 0.14)
@@ -122,9 +131,10 @@ Item {
                         id: banner; anchors.centerIn: parent
                         color: page.punishing ? page.t.red : page.t.green
                         font.family: "Microsoft YaHei UI"; font.pixelSize: 11; font.weight: Font.DemiBold
-                        text: page.punishing
+                        text: page.rpPunishing
                               ? page.tr("惩罚中 ", "Punishing ") + Math.ceil(page.remain) + "s"
-                              : (page.atHome ? page.tr("在自宅 · 规则暂停", "At home · paused") : page.tr("待机中", "Idle"))
+                              : (page.punishing ? page.tr("惩罚中", "Punishing")
+                                                : (page.atHome ? page.tr("在自宅 · 规则暂停", "At home · paused") : page.tr("待机中", "Idle")))
                     }
                 }
             }
@@ -196,9 +206,9 @@ Item {
                             Column {
                                 Layout.fillWidth: true; spacing: 2
                                 visible: !page.atHome
-                                Text { text: page.tr("距触发", "Until trigger"); color: page.urgent ? page.t.red : page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9; font.weight: page.urgent ? Font.DemiBold : Font.Normal }
+                                Text { text: page.rpPunishing ? page.tr("惩罚剩余", "Punishment left") : page.tr("距触发", "Until trigger"); color: page.urgent ? page.t.red : page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9; font.weight: page.urgent ? Font.DemiBold : Font.Normal }
                                 Text {
-                                    text: page.toTrigger.toFixed(1) + " s"
+                                    text: page.rpPunishing ? Math.ceil(page.remain) + " s" : page.toTrigger.toFixed(1) + " s"
                                     color: page.urgent ? page.t.red : page.t.accent
                                     font.family: "Segoe UI"; font.weight: Font.Bold
                                     font.pixelSize: page.urgent ? 22 : 17
