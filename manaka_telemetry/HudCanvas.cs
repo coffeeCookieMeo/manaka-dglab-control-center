@@ -115,7 +115,7 @@ namespace ManakaDGLab.Telemetry
                 : new Color(.08f, .025f, .08f, status.Opacity / 100f);
             if (_banner != null) {
                 Set(_banner.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1),
-                    new Vector2(left + 6f * scale, -(top + height + 4f * scale)),
+                    new Vector2(6f * scale, -(height + 4f * scale)),
                     new Vector2(Mathf.Max(60, width - 12f * scale), 20f * scale));
                 _banner.fontSize = Mathf.Max(8, Mathf.RoundToInt(12 * scale));
             }

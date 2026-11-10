@@ -101,6 +101,7 @@ namespace ManakaDGLab.Telemetry
         private static Thread _thread;
         private static bool _running;
         private static bool _loggedFirstPacket;
+        private static bool _loggedEventPacket;
         private static HudStatus _status = new HudStatus();
 
         internal static void Start()
@@ -204,7 +205,9 @@ namespace ManakaDGLab.Telemetry
         private static void ApplyEventPacket(string value)
         {
             string[] parts = (value ?? string.Empty).Split('|');
-            if (parts.Length != 7 || parts[6] != "END") return;
+            // The banner text may itself contain the field separator, so only
+            // the six framing fields are positional; rejoin the rest.
+            if (parts.Length < 7 || parts[parts.Length - 1] != "END") return;
             int visible, punishing, seconds;
             if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out visible)
                 || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out punishing)
@@ -212,14 +215,20 @@ namespace ManakaDGLab.Telemetry
             {
                 return;
             }
+            string banner = string.Join("|", parts, 5, parts.Length - 6);
             lock (Gate)
             {
                 if (_status == null) _status = new HudStatus();
                 _status.EventVisible = visible != 0;
                 _status.EventPunishing = punishing != 0;
                 _status.EventSeconds = seconds;
-                _status.EventText = parts[5] ?? "";
+                _status.EventText = banner;
                 _status.EventReceivedAt = Environment.TickCount64;
+                if (!_loggedEventPacket && visible != 0)
+                {
+                    _loggedEventPacket = true;
+                    Plugin.PluginLog.LogInfo("First HUD event line: " + banner);
+                }
             }
         }
 
