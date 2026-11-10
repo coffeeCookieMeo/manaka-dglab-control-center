@@ -31,7 +31,9 @@ from manaka_pulse_routing import sanitize_sources, route_frame, heart_rate_bands
 from manaka_devices import audit as device_audit
 from manaka_devices.hud_settings import build_packet as build_hud_v2
 from manaka_dropin_importer import DropInModImporter
-from manaka_events import DEFAULTS as EVENT_DEFAULTS, EventEngine, EventState, sanitize as sanitize_events
+from manaka_events import (DEFAULTS as EVENT_DEFAULTS, EventEngine, EventState,
+                           event_hud_packet, is_home_stage,
+                           sanitize as sanitize_events)
 from manaka_9527_importer import Pack9527Error, Pack9527Importer
 from manaka_mod_manager import ManakaModManager, ModManagerError
 from manaka_trigger_engine import ManakaTriggerEngine, RollingPeakLimiter, TriggerFrame, clamp
@@ -1009,6 +1011,7 @@ class ControlCenterBackend(V4DeviceBackend):
         self.events = EventEngine(self.event_settings_value)
         self.event_state = EventState()
         self.ovc_punish_level = ""
+        self.event_output_active = True
         self._event_emit_at = 0.0
         self._rp_debug_at = 0.0
         self.earn_rp_value = 0.0
@@ -1510,8 +1513,15 @@ class ControlCenterBackend(V4DeviceBackend):
             "rp": round(float(self.current_rp_value), 2),
             "rpStall": round(float(state.rp_stall), 1),
             "failures": int(state.failures),
+            "atHome": bool(state.at_home),
+            "outside": bool(state.outside),
+            "outsideEarned": round(float(state.outside_earned), 1),
+            "lastTripEarned": round(float(state.last_trip_earned), 1),
+            "targetRp": round(float(state.target_rp), 1),
+            "homeFailed": bool(state.home_rp_failed),
             "canStop": bool(settings["can_stop"]),
             "failure": bool(settings["failure"]),
+            "homeCheck": bool(settings["home_rp_check"]),
         }
 
     @Slot("QVariantMap", result=bool)
@@ -1523,11 +1533,12 @@ class ControlCenterBackend(V4DeviceBackend):
         self.eventsChanged.emit()
         self.configChanged.emit()
         self._log(
-            "事件设置已保存：Can't Stop "
+            "事件设置已保存：不刷RP就会死 "
             + ("开" if clean["can_stop"] else "关")
             + f"（<{clean['rp_rate']} RP/s 持续 {clean['rp_seconds']}s）"
             + "，失败惩罚 " + ("开" if clean["failure"] else "关")
             + f"（>{clean['failure_count']} 次）"
+            + ("，回家目标 " + f"{clean['target_rp']} RP" if clean["home_rp_check"] else "")
             + f"，惩罚 {clean['punish_seconds']}s"
         )
         self._toast("事件设置已保存", "新的阈值立即生效")
@@ -3375,37 +3386,15 @@ class ControlCenterBackend(V4DeviceBackend):
         self._publish_event_hud(active, fresh)
 
     def _publish_event_hud(self, active: bool, fresh: bool) -> None:
-        """Second, tiny datagram: event banner state for the in-game HUD."""
+        """Second, tiny datagram: the two independent event boxes for the HUD."""
         settings = self.event_settings_value
         if self.hud_socket is None or not settings["hud"]:
             return
-        if not (settings["can_stop"] or settings["failure"]):
-            return
-        state = self.event_state
-        visible = bool(self.game_hud_enabled_value and fresh)
-        punishing = bool(state.punishing)
-        seconds = int(round(state.remaining)) if punishing else 0
-        title_a = value_a = meta_a = ""
-        title_b = value_b = meta_b = ""
-        if settings["can_stop"]:
-            title_a = "CAN'T STOP"
-            if punishing:
-                value_a = f"{seconds}s"
-                meta_a = "PUNISH"
-            else:
-                rate = "--" if state.rp_rate is None else f"{state.rp_rate:.2f}"
-                left = max(0.0, float(settings["rp_seconds"]) - float(state.rp_stall))
-                value_a = f"{rate} RP/s"
-                meta_a = f"TARGET {float(settings['rp_rate']):.2f}  NEXT {left:.1f}s"
-        if settings["failure"]:
-            title_b = "FAIL"
-            value_b = f"{state.failures}/{settings['failure_count']}"
-            meta_b = f"TARGET {settings['failure_count']}"
-        packet = (f"MANAKA_EVENT_V1|{self.hud_sequence}|{1 if visible else 0}|"
-                  f"{1 if punishing else 0}|{seconds}|{title_a}|{value_a}|{meta_a}|"
-                  f"{title_b}|{value_b}|{meta_b}|END")
+        enabled = bool(settings["can_stop"] or settings["failure"])
+        visible = bool(self.game_hud_enabled_value and fresh and enabled)
+        packet = event_hud_packet(self.hud_sequence, settings, self.event_state, visible)
         try:
-            self.hud_socket.sendto(packet.encode("ascii", "replace"), (UDP_HOST, HUD_PORT))
+            self.hud_socket.sendto(packet.encode("utf-8"), (UDP_HOST, HUD_PORT))
         except OSError:
             pass
 
@@ -3527,19 +3516,28 @@ class ControlCenterBackend(V4DeviceBackend):
     def _tick_events(self, frame: TriggerFrame, packet: dict) -> None:
         """Run the event rules once per telemetry packet."""
         now = time.monotonic()
-        active = not frame.safe_cut and self.telemetryOnline
+        stage = str(packet.get("stage", "") or "").strip()
+        at_home = is_home_stage(stage)
+        active = not frame.safe_cut and self.telemetryOnline and not at_home
         previous = self.event_state
         # Differentiate the game's monotonic "earned this session" counter; the
         # save snapshot (currentRp) does not move while playing, and the game's
         # own per-second field is itself a running total on this build.
         rate_input = self.earn_rp_value if "earnRp" in packet else self.current_rp_value
         state = self.events.tick(now, rate_input, bool(packet.get("gameOver")),
-                                 active=active, alert=float(packet.get("maxNpcAlert", 0.0) or 0.0))
+                                 active=active, alert=float(packet.get("maxNpcAlert", 0.0) or 0.0),
+                                 stage=stage,
+                                 earn_rp=(self.earn_rp_value if "earnRp" in packet else None))
         settings = self.event_settings_value
         self.event_state = state
+        # The one punishment allowed inside the private home is the failed
+        # home-return quota; everything else is silenced there.
+        home_shock = bool(state.punishing and state.reason == "home")
+        self.event_output_active = bool(active or home_shock)
         if state.failures > previous.failures:
-            self._log(f"失败计数：{state.failures}/{settings['failure_count']}（游戏失败或 NPC 警觉度满）")
-        if settings["can_stop"] and now - self._rp_debug_at >= 1.0:
+            reason = "回家 RP 未达标" if state.home_rp_failed else "游戏失败或 NPC 警觉度满"
+            self._log(f"失败计数：{state.failures}/{settings['failure_count']}（{reason}）")
+        if settings["can_stop"] and not at_home and now - self._rp_debug_at >= 1.0:
             # Kept as an audit trail: proves whether the game really moves RP.
             self._rp_debug_at = now
             device_audit.record("events.rp", rp=round(self.current_rp_value, 2),
@@ -3547,10 +3545,11 @@ class ControlCenterBackend(V4DeviceBackend):
                                 rate=None if state.rp_rate is None else round(state.rp_rate, 3),
                                 stall=round(state.rp_stall, 2))
         self.ovc_punish_level = (
-            str(settings["ovc_level"]) if state.punishing and settings["ovc"] else ""
+            str(settings["ovc_level"])
+            if state.punishing and settings["ovc"] and self.event_output_active else ""
         )
         if state.punishing and not previous.punishing:
-            label = "Can't Stop" if state.reason == "can-stop" else "失败惩罚"
+            label = {"can-stop": "不刷 RP 就会死", "home": "回家 RP 未达标"}.get(state.reason, "失败惩罚")
             seconds = int(settings["punish_seconds"])
             self._log(f"事件触发：{label}，惩罚 {seconds} 秒")
             self._toast("进入惩罚时间", f"{label} · {seconds} 秒")
@@ -3565,6 +3564,8 @@ class ControlCenterBackend(V4DeviceBackend):
         settings = self.event_settings_value
         state = self.event_state
         if not state.punishing or not settings["coyote"]:
+            return None
+        if not getattr(self, "event_output_active", True):
             return None
         if not (self.auto_output_enabled and self.device_connected_value):
             return None

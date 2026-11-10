@@ -1,21 +1,29 @@
 import unittest
 
-from manaka_events import DEFAULTS, EventEngine, sanitize
+from manaka_events import DEFAULTS, EventEngine, EventState, event_hud_packet, is_home_stage, sanitize
 
 
 class SanitizeTests(unittest.TestCase):
     def test_defaults_and_bounds(self):
         clean = sanitize({"rp_rate": -5, "rp_seconds": 0, "strength": 999, "ovc_level": "nope",
-                          "failure_count": 0, "punish_seconds": 1000})
+                          "failure_count": 0, "punish_seconds": 1000, "target_rp": -3})
         self.assertEqual(clean["rp_rate"], 0.0)
         self.assertEqual(clean["rp_seconds"], 1)
         self.assertEqual(clean["strength"], 200)
         self.assertEqual(clean["ovc_level"], DEFAULTS["ovc_level"])
         self.assertEqual(clean["failure_count"], 1)
         self.assertEqual(clean["punish_seconds"], 300)
+        self.assertEqual(clean["target_rp"], 0.0)
 
     def test_unknown_payload_falls_back_to_defaults(self):
         self.assertEqual(sanitize(None), DEFAULTS)
+
+    def test_home_stage_matching_ignores_suburbs(self):
+        self.assertTrue(is_home_stage("Residence"))
+        self.assertTrue(is_home_stage("residence"))
+        self.assertFalse(is_home_stage("Suburbs"))
+        self.assertFalse(is_home_stage(""))
+        self.assertFalse(is_home_stage(None))
 
 
 class CanStopTests(unittest.TestCase):
@@ -85,6 +93,134 @@ class CanStopTests(unittest.TestCase):
         self.assertFalse(state.punishing)
 
 
+class HomeTests(unittest.TestCase):
+    def engine(self, **overrides):
+        settings = {**DEFAULTS, "can_stop": True, "rp_rate": 5.0, "rp_seconds": 3,
+                    "punish_seconds": 10, "failure": True, "home_rp_check": True,
+                    "target_rp": 10.0, "failure_count": 99}
+        settings.update(overrides)
+        return EventEngine(settings)
+
+    def test_home_clears_the_countdown_and_restarts_after_leaving(self):
+        engine = self.engine()
+        now = 0.0
+        for _ in range(20):
+            now += 0.1
+            state = engine.tick(now, rp=0.0, game_over=False, stage="Suburbs")
+        self.assertGreater(state.rp_stall, 0.0)
+        now += 0.1
+        state = engine.tick(now, rp=0.0, game_over=False, stage="Residence")
+        self.assertTrue(state.at_home)
+        self.assertEqual(state.rp_stall, 0.0)
+        # Back outside: the timer starts from zero again.
+        for _ in range(5):
+            now += 0.1
+            state = engine.tick(now, rp=0.0, game_over=False, stage="Suburbs")
+        self.assertLess(state.rp_stall, 1.0)
+
+    def test_running_punishment_is_dropped_at_home(self):
+        engine = self.engine(can_stop=True, rp_seconds=1, punish_seconds=10)
+        now = 0.0
+        for _ in range(20):
+            now += 0.1
+            state = engine.tick(now, rp=0.0, game_over=False, stage="Suburbs")
+            if state.punishing:
+                break
+        self.assertTrue(state.punishing)
+        now += 0.1
+        state = engine.tick(now, rp=0.0, game_over=False, stage="Residence")
+        self.assertFalse(state.punishing)
+        self.assertEqual(state.remaining, 0.0)
+
+    def test_suburbs_is_not_home(self):
+        engine = self.engine()
+        now = 0.0
+        for _ in range(20):
+            now += 0.1
+            state = engine.tick(now, rp=0.0, game_over=False, stage="Suburbs")
+        self.assertFalse(state.at_home)
+        self.assertGreater(state.rp_stall, 0.0)
+
+    def test_short_trip_fires_on_the_way_back(self):
+        engine = self.engine(target_rp=10.0)
+        now = 0.0
+        # Leave home with 100 earned RP, only gain 4 while outside.
+        earn = 100.0
+        engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        for _ in range(5):
+            now += 0.1
+            earn += 0.8
+            state = engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+        self.assertTrue(state.outside)
+        self.assertAlmostEqual(state.outside_earned, 4.0, delta=0.1)
+        now += 0.1
+        state = engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        self.assertTrue(state.home_rp_failed)
+        self.assertEqual(state.failures, 1)
+        self.assertTrue(state.punishing)
+        self.assertEqual(state.reason, "home")
+
+    def test_meeting_the_target_does_not_count(self):
+        engine = self.engine(target_rp=3.0)
+        now = 0.0
+        earn = 50.0
+        engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        for _ in range(10):
+            now += 0.1
+            earn += 0.5
+            engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+        now += 0.1
+        state = engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        self.assertFalse(state.home_rp_failed)
+        self.assertEqual(state.failures, 0)
+        self.assertFalse(state.punishing)
+
+    def test_trip_started_mid_session_does_not_count(self):
+        # Control center restarted while the player was already outside: the
+        # earned counter has no home baseline, so coming back must not punish.
+        engine = self.engine(target_rp=10.0, failure_count=99)
+        now = 0.0
+        earn = 500.0
+        for _ in range(4):
+            now += 0.1
+            earn += 0.5
+            engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+        now += 0.1
+        state = engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        self.assertFalse(state.home_rp_failed)
+        self.assertEqual(state.failures, 0)
+        self.assertFalse(state.punishing)
+
+    def test_each_trip_starts_from_zero(self):
+        engine = self.engine(target_rp=10.0, failure_count=99)
+        now = 0.0
+        earn = 0.0
+        engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        for _ in range(5):
+            now += 0.1
+            earn += 4.0
+            engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+        now += 0.1
+        engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        # Second trip: the counter starts again instead of keeping 20 RP.
+        for _ in range(2):
+            now += 0.1
+            earn += 1.0
+            state = engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+        self.assertAlmostEqual(state.outside_earned, 2.0, delta=0.1)
+
+    def test_home_check_can_be_disabled(self):
+        engine = self.engine(target_rp=10.0, home_rp_check=False)
+        now = 0.0
+        earn = 0.0
+        now += 0.1
+        engine.tick(now, rp=earn, game_over=False, stage="Suburbs", earn_rp=earn)
+        now += 0.1
+        state = engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        self.assertFalse(state.home_rp_failed)
+        self.assertEqual(state.failures, 0)
+
+
 class FailureTests(unittest.TestCase):
     def test_failure_threshold_needs_more_than_the_value(self):
         engine = EventEngine({**DEFAULTS, "failure": True, "failure_count": 3, "punish_seconds": 5})
@@ -139,6 +275,87 @@ class FailureTests(unittest.TestCase):
             state = engine.tick(now, rp=0.0, game_over=False, active=False)
         self.assertIsNotNone(state.rp_rate)
         self.assertEqual(state.rp_stall, 0.0)
+
+
+class EventHudPacketTests(unittest.TestCase):
+    def settings(self, **overrides):
+        settings = {**DEFAULTS, "can_stop": True, "failure": True, "rp_rate": 0.2,
+                    "rp_seconds": 10, "failure_count": 3, "home_rp_check": True,
+                    "target_rp": 10.0}
+        settings.update(overrides)
+        return settings
+
+    def state(self, **overrides):
+        state = EventState(rp_rate=0.31, rp_stall=4.0, failures=1, outside=True,
+                           outside_earned=2.0, target_rp=10.0)
+        for key, value in overrides.items():
+            setattr(state, key, value)
+        return state
+
+    def parts(self, packet):
+        fields = packet.split("|")
+        self.assertEqual(fields[-1], "END")
+        self.assertEqual(len(fields), 14)
+        return fields
+
+    def test_two_boxes_are_independent_and_never_renamed(self):
+        packet = event_hud_packet(7, self.settings(), self.state(), True)
+        f = self.parts(packet)
+        self.assertEqual(f[0], "MANAKA_EVENT_V1")
+        self.assertEqual(f[1], "7")
+        self.assertEqual(f[2], "1")
+        self.assertEqual(f[5], "不刷RP就会死")
+        self.assertEqual(f[8], "失败惩罚")
+        self.assertEqual(f[6], "0.31 RP/s")
+        self.assertIn("阈值 0.20", f[7])
+        self.assertIn("距触发 6秒", f[7])
+        self.assertEqual(f[9], "1/3")
+        self.assertIn("本次 2.0/10.0", f[10])
+        self.assertEqual(f[11], "6.0")
+        self.assertEqual(f[12], "1")       # six seconds left -> urgent
+
+    def test_only_failure_on_leaves_the_left_box_empty(self):
+        packet = event_hud_packet(1, self.settings(can_stop=False), self.state(), True)
+        f = self.parts(packet)
+        self.assertEqual(f[5], "")
+        self.assertEqual(f[6], "")
+        self.assertEqual(f[7], "")
+        self.assertEqual(f[8], "失败惩罚")
+
+    def test_only_can_stop_on_leaves_the_right_box_empty(self):
+        packet = event_hud_packet(1, self.settings(failure=False), self.state(), True)
+        f = self.parts(packet)
+        self.assertEqual(f[8], "")
+        self.assertEqual(f[9], "")
+
+    def test_home_hides_the_countdown(self):
+        packet = event_hud_packet(1, self.settings(), self.state(at_home=True, outside=False,
+                                                                last_trip_earned=4.0), True)
+        f = self.parts(packet)
+        self.assertEqual(f[6], "在自宅")
+        self.assertEqual(f[7], "不计时")
+        self.assertEqual(f[11], "-1.0")
+        self.assertEqual(f[12], "0")
+        self.assertIn("回家 4.0/10.0", f[10])
+
+    def test_urgent_switches_to_the_countdown_owner(self):
+        punishing = self.state(punishing=True, remaining=8.0, reason="failure", rp_stall=0.0)
+        f = self.parts(event_hud_packet(1, self.settings(), punishing, True))
+        self.assertEqual(f[3], "1")
+        self.assertEqual(f[4], "8")
+        self.assertEqual(f[12], "2")          # the failure box owns the countdown
+        self.assertEqual(f[6], "0.31 RP/s")   # the rate box keeps its value
+        self.assertIn("8秒", f[10])
+
+    def test_no_urgent_when_nothing_is_close(self):
+        calm = self.state(rp_stall=1.0)
+        f = self.parts(event_hud_packet(1, self.settings(rp_seconds=60), calm, True))
+        self.assertEqual(f[12], "0")
+
+    def test_hidden_packet_still_has_a_full_layout(self):
+        packet = event_hud_packet(3, self.settings(), self.state(), False)
+        f = self.parts(packet)
+        self.assertEqual(f[2], "0")
 
 
 if __name__ == "__main__":

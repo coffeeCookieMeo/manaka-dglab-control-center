@@ -90,6 +90,8 @@ namespace ManakaDGLab.Telemetry
         internal string EventBTitle = "";
         internal string EventBValue = "";
         internal string EventBMeta = "";
+        internal float EventNextSeconds = -1f;
+        internal int EventUrgent;
         internal long EventReceivedAt;
 
         internal HudStatus Copy()
@@ -186,6 +188,8 @@ namespace ManakaDGLab.Telemetry
                                 parsed.EventBTitle = _status.EventBTitle;
                                 parsed.EventBValue = _status.EventBValue;
                                 parsed.EventBMeta = _status.EventBMeta;
+                                parsed.EventNextSeconds = _status.EventNextSeconds;
+                                parsed.EventUrgent = _status.EventUrgent;
                                 parsed.EventReceivedAt = _status.EventReceivedAt;
                             }
                             _status = parsed;
@@ -215,17 +219,21 @@ namespace ManakaDGLab.Telemetry
         private static void ApplyEventPacket(string value)
         {
             string[] parts = (value ?? string.Empty).Split('|');
-            // MANAKA_EVENT_V1|seq|visible|punishing|seconds|aTitle|aValue|aMeta|bTitle|bValue|bMeta|END
-            if (parts.Length < 12 || parts[parts.Length - 1] != "END") return;
-            int visible, punishing, seconds;
+            // MANAKA_EVENT_V1|seq|visible|punishing|seconds|aTitle|aValue|aMeta|
+            //                  bTitle|bValue|bMeta|nextSeconds|urgent|END
+            if (parts.Length < 13 || parts[parts.Length - 1] != "END") return;
+            int visible, punishing, seconds, urgent;
+            float nextSeconds;
             if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out visible)
                 || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out punishing)
-                || !int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds))
+                || !int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds)
+                || !float.TryParse(parts[11], NumberStyles.Float, CultureInfo.InvariantCulture, out nextSeconds)
+                || !int.TryParse(parts[12], NumberStyles.Integer, CultureInfo.InvariantCulture, out urgent))
             {
                 return;
             }
             string aTitle = parts[5], aValue = parts[6], aMeta = parts[7];
-            string bTitle = parts[8], bValue = parts[9], bMeta = string.Join("|", parts, 10, parts.Length - 11);
+            string bTitle = parts[8], bValue = parts[9], bMeta = parts[10];
             lock (Gate)
             {
                 if (_status == null) _status = new HudStatus();
@@ -238,6 +246,8 @@ namespace ManakaDGLab.Telemetry
                 _status.EventBTitle = bTitle;
                 _status.EventBValue = bValue;
                 _status.EventBMeta = bMeta;
+                _status.EventNextSeconds = nextSeconds;
+                _status.EventUrgent = urgent;
                 _status.EventReceivedAt = Environment.TickCount64;
                 if (!_loggedEventPacket && visible != 0)
                 {

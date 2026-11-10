@@ -19,15 +19,18 @@ namespace ManakaDGLab.Telemetry
         }
         private static GameObject _root, _panel;
         private static Image _background;
-        private static Image _eventBg;
+        private static Image _eventBg, _evtCellA, _evtCellB;
+        private static Image _evtDivider;
         private static Text _evtATitle, _evtAValue, _evtAMeta;
         private static Text _evtBTitle, _evtBValue, _evtBMeta;
         private static readonly Cell[] Cells = new Cell[4];
         private static float _nextDraw, _nextSample;
         private static bool _wasVisible;
         private static string _layout = "";
+        private static bool _hasBoxA, _hasBoxB;
         private static readonly Color Pink = new Color(1f, .27f, .65f, .98f);
         private static readonly Color Lilac = new Color(.79f, .66f, 1f, .98f);
+        private static readonly Color Alert = new Color(1f, .30f, .38f, 1f);
 
         internal static void Tick()
         {
@@ -37,7 +40,13 @@ namespace ManakaDGLab.Telemetry
             EnsureCreated();
             if (_panel == null) return;
             if (_panel.activeSelf != visible) _panel.SetActive(visible);
-            if (!visible) { _wasVisible = false; return; }
+            if (!visible) {
+                // The event strip lives on the canvas, not on the panel, so it
+                // has to be hidden explicitly when the HUD goes away.
+                if (_eventBg != null) _eventBg.gameObject.SetActive(false);
+                _wasVisible = false;
+                return;
+            }
             if (!_wasVisible) {
                 foreach (Cell cell in Cells) Array.Clear(cell.History, 0, Samples);
                 _wasVisible = true;
@@ -47,8 +56,10 @@ namespace ManakaDGLab.Telemetry
             _nextDraw = Time.unscaledTime + 1f / 30f;
             RectTransform canvas = _root.GetComponent<RectTransform>();
             if (canvas == null || canvas.rect.width <= 1 || canvas.rect.height <= 1) return;
-            string layout = status.Flags + ":" + status.Scale + ":" + status.Opacity + ":" + status.Anchor + ":" + status.X + ":" + status.Y + ":" + Screen.width + ":" + Screen.height + ":" + canvas.rect.width + ":" + canvas.rect.height;
-            if (_layout != layout) { Layout(status, canvas.rect.width, canvas.rect.height); _layout = layout; }
+            bool hasA = !string.IsNullOrEmpty(status.EventAValue);
+            bool hasB = !string.IsNullOrEmpty(status.EventBValue);
+            string layout = status.Flags + ":" + status.Scale + ":" + status.Opacity + ":" + status.Anchor + ":" + status.X + ":" + status.Y + ":" + Screen.width + ":" + Screen.height + ":" + canvas.rect.width + ":" + canvas.rect.height + ":" + hasA + ":" + hasB;
+            if (_layout != layout) { Layout(status, canvas.rect.width, canvas.rect.height, hasA, hasB); _layout = layout; }
             bool sample = Time.unscaledTime >= _nextSample;
             if (sample) _nextSample = Time.unscaledTime + .1f;
             for (int i = 0; i < 4; i++) {
@@ -61,7 +72,7 @@ namespace ManakaDGLab.Telemetry
                 Color inactive = new Color(.62f, .56f, .68f, .8f);
                 cell.Number.text = Mathf.RoundToInt(active ? status.Strengths[i] : 0).ToString(CultureInfo.InvariantCulture);
                 cell.Number.color = active ? Color.white : inactive;
-                cell.State.text = !connected ? "OFFLINE" : active ? "SYNC" : "IDLE";
+                cell.State.text = !connected ? "离线" : active ? "同步" : "待机";
                 cell.State.color = active ? color : inactive;
                 if (sample) {
                     for (int j = 1; j < Samples; j++) cell.History[j - 1] = cell.History[j];
@@ -72,48 +83,84 @@ namespace ManakaDGLab.Telemetry
                 for (int bar = 0; bar < 5; bar++)
                     cell.Bars[bar].color = ratio > bar / 5f ? color : new Color(color.r, color.g, color.b, .13f);
             }
-            bool hasA = !string.IsNullOrEmpty(status.EventAValue);
-            bool hasB = !string.IsNullOrEmpty(status.EventBValue);
+            DrawEventStrip(status, hasA, hasB);
+        }
+
+        private static void DrawEventStrip(HudStatus status, bool hasA, bool hasB)
+        {
+            if (_eventBg == null) return;
             bool eventFresh = status.EventVisible && (hasA || hasB)
                 && Environment.TickCount64 - status.EventReceivedAt <= 1500;
-            if (_eventBg != null) {
-                _eventBg.gameObject.SetActive(eventFresh);
-                _evtATitle.gameObject.SetActive(eventFresh && hasA);
-                _evtAValue.gameObject.SetActive(eventFresh && hasA);
-                _evtAMeta.gameObject.SetActive(eventFresh && hasA);
-                _evtBTitle.gameObject.SetActive(eventFresh && hasB);
-                _evtBValue.gameObject.SetActive(eventFresh && hasB);
-                _evtBMeta.gameObject.SetActive(eventFresh && hasB);
+            _eventBg.gameObject.SetActive(eventFresh);
+            if (!eventFresh) return;
+            if (_hasBoxA != hasA || _hasBoxB != hasB) {
+                _hasBoxA = hasA;
+                _hasBoxB = hasB;
+                PlaceEventBoxes(hasA, hasB);
             }
-            if (eventFresh) {
-                Color hot = new Color(1f, .36f, .42f, 1f);
-                Color aColor = status.EventPunishing ? hot : Pink;
-                Color bColor = status.EventPunishing ? hot : Lilac;
-                _eventBg.color = status.EventPunishing
-                    ? new Color(.30f, .03f, .08f, Mathf.Min(.92f, status.Opacity / 100f + .35f))
-                    : new Color(.08f, .025f, .08f, status.Opacity / 100f);
-                if (hasA) {
-                    _evtATitle.text = status.EventATitle;
-                    _evtAValue.text = status.EventAValue;
-                    _evtAMeta.text = status.EventAMeta;
-                    _evtATitle.color = aColor;
-                    _evtAValue.color = status.EventPunishing ? hot : Color.white;
-                    _evtAMeta.color = aColor;
-                }
-                if (hasB) {
-                    _evtBTitle.text = status.EventBTitle;
-                    _evtBValue.text = status.EventBValue;
-                    _evtBMeta.text = status.EventBMeta;
-                    _evtBTitle.color = bColor;
-                    _evtBValue.color = status.EventPunishing ? hot : Color.white;
-                    _evtBMeta.color = bColor;
-                }
+            _evtCellA.gameObject.SetActive(hasA);
+            _evtCellB.gameObject.SetActive(hasB);
+            _evtATitle.gameObject.SetActive(hasA);
+            _evtAValue.gameObject.SetActive(hasA);
+            _evtAMeta.gameObject.SetActive(hasA);
+            _evtBTitle.gameObject.SetActive(hasB);
+            _evtBValue.gameObject.SetActive(hasB);
+            _evtBMeta.gameObject.SetActive(hasB);
+            _evtDivider.gameObject.SetActive(hasA && hasB);
+
+            float scale = status.Scale / 100f;
+            bool blinkOn = (Environment.TickCount64 / 250) % 2 == 0;
+            bool hotA = status.EventUrgent == 1;
+            bool hotB = status.EventUrgent == 2;
+            float opacity = Mathf.Min(.95f, status.Opacity / 100f + .4f);
+            _eventBg.color = status.EventPunishing
+                ? new Color(.40f, .02f, .09f, opacity)
+                : new Color(.08f, .025f, .08f, status.Opacity / 100f);
+
+            if (hasA) {
+                _evtATitle.text = status.EventATitle;
+                _evtAValue.text = status.EventAValue;
+                _evtAMeta.text = status.EventAMeta;
+                Color titleA = hotA ? (blinkOn ? Alert : new Color(1f, .62f, .68f, 1f)) : Pink;
+                _evtATitle.color = titleA;
+                _evtAMeta.color = titleA;
+                _evtAValue.color = hotA ? (blinkOn ? new Color(1f, .22f, .28f, 1f) : new Color(1f, .86f, .88f, 1f))
+                                        : (status.EventPunishing ? Alert : Color.white);
+                _evtAValue.fontSize = Mathf.Max(10, Mathf.RoundToInt((hotA ? 22 : 15) * scale));
+                _evtAMeta.fontSize = Mathf.Max(9, Mathf.RoundToInt((hotA ? 14 : 12) * scale));
             }
+            if (hasB) {
+                _evtBTitle.text = status.EventBTitle;
+                _evtBValue.text = status.EventBValue;
+                _evtBMeta.text = status.EventBMeta;
+                Color titleB = hotB ? (blinkOn ? Alert : new Color(1f, .62f, .68f, 1f)) : Lilac;
+                _evtBTitle.color = titleB;
+                _evtBMeta.color = titleB;
+                _evtBValue.color = hotB ? (blinkOn ? new Color(1f, .22f, .28f, 1f) : new Color(1f, .86f, .88f, 1f))
+                                        : (status.EventPunishing ? Alert : Color.white);
+                _evtBValue.fontSize = Mathf.Max(10, Mathf.RoundToInt((hotB ? 22 : 15) * scale));
+                _evtBMeta.fontSize = Mathf.Max(9, Mathf.RoundToInt((hotB ? 14 : 12) * scale));
+            }
+        }
+
+        // One box fills the strip when the other mode is switched off.
+        private static void PlaceEventBoxes(bool hasA, bool hasB)
+        {
+            if (_evtCellA == null || _evtCellB == null || _evtDivider == null) return;
+            if (hasA && hasB) {
+                Set(_evtCellA.rectTransform, Vector2.zero, new Vector2(.5f, 1), new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
+                Set(_evtCellB.rectTransform, new Vector2(.5f, 0), Vector2.one, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
+            } else if (hasA) {
+                Set(_evtCellA.rectTransform, Vector2.zero, Vector2.one, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
+            } else if (hasB) {
+                Set(_evtCellB.rectTransform, Vector2.zero, Vector2.one, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
+            }
+            _evtDivider.gameObject.SetActive(hasA && hasB);
         }
 
         private static bool Has(HudStatus status, int flag) { return (status.Flags & flag) != 0; }
 
-        private static void Layout(HudStatus status, float viewWidth, float viewHeight)
+        private static void Layout(HudStatus status, float viewWidth, float viewHeight, bool hasA, bool hasB)
         {
             int count = 0;
             for (int i = 0; i < 4; i++) {
@@ -142,12 +189,20 @@ namespace ManakaDGLab.Telemetry
                 ? new Color(.26f, .03f, .07f, Mathf.Min(0.9f, status.Opacity / 100f + .35f))
                 : new Color(.08f, .025f, .08f, status.Opacity / 100f);
             if (_eventBg != null) {
-                float stripHeight = 54f * scale;
+                float gap = 6f * scale;
+                float stripHeight = 68f * scale;
+                float stripTop = top + height + gap;
+                if (stripTop + stripHeight > viewHeight) {
+                    // No room below the panel: sit above it instead of off-screen.
+                    stripTop = top - gap - stripHeight;
+                }
+                stripTop = Mathf.Clamp(stripTop, 0, Mathf.Max(0, viewHeight - stripHeight));
                 Set(_eventBg.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1),
-                    new Vector2(left, -(top + height + 6f * scale)), new Vector2(width, stripHeight));
+                    new Vector2(left, -stripTop), new Vector2(width, stripHeight));
+                PlaceEventBoxes(hasA, hasB);
                 _evtATitle.fontSize = Mathf.Max(8, Mathf.RoundToInt(10 * scale));
                 _evtAValue.fontSize = Mathf.Max(10, Mathf.RoundToInt(15 * scale));
-                _evtAMeta.fontSize = Mathf.Max(7, Mathf.RoundToInt(8 * scale));
+                _evtAMeta.fontSize = Mathf.Max(9, Mathf.RoundToInt(12 * scale));
                 _evtBTitle.fontSize = _evtATitle.fontSize;
                 _evtBValue.fontSize = _evtAValue.fontSize;
                 _evtBMeta.fontSize = _evtAMeta.fontSize;
@@ -188,7 +243,7 @@ namespace ManakaDGLab.Telemetry
                 Set(top.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(.5f, 1), Vector2.zero, new Vector2(0, 1));
                 Image bottom = Image("SilverRule", _panel.transform, new Color(.85f, .7f, .9f, .24f));
                 Set(bottom.rectTransform, Vector2.zero, new Vector2(1, 0), new Vector2(.5f, 0), Vector2.zero, new Vector2(0, 1));
-                Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                Font font = CreateHudFont();
                 for (int i = 0; i < 4; i++) {
                     Cell cell = new Cell(); Cells[i] = cell;
                     Color color = i % 2 == 0 ? Pink : Lilac;
@@ -196,12 +251,12 @@ namespace ManakaDGLab.Telemetry
                     Transform parent = cell.Root.transform;
                     Image rule = Image("ChannelRule", parent, color);
                     Set(rule.rectTransform, Vector2.zero, new Vector2(0, 1), new Vector2(0, .5f), Vector2.zero, new Vector2(2, 0));
-                    cell.Title = Text("Title", parent, (i % 2 == 0 ? "A" : "B") + (i < 2 ? " / PULSE" : " / OVC"), font, 12, color);
+                    cell.Title = Text("Title", parent, (i % 2 == 0 ? "A" : "B") + (i < 2 ? " / 脉冲" : " / 负鼠"), font, 12, color);
                     Set(cell.Title.rectTransform, new Vector2(.05f, .68f), new Vector2(.76f, 1), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
                     cell.Number = Text("Strength", parent, "0", font, 16, Color.white);
                     cell.Number.alignment = TextAnchor.MiddleRight;
                     Set(cell.Number.rectTransform, new Vector2(.76f, .66f), new Vector2(.96f, 1), new Vector2(1, .5f), Vector2.zero, Vector2.zero);
-                    cell.State = Text("State", parent, "IDLE", font, 8, color);
+                    cell.State = Text("State", parent, "待机", font, 8, color);
                     Set(cell.State.rectTransform, new Vector2(.05f, 0), new Vector2(.45f, .22f), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
                     cell.Graph = Image("Graph", parent, Color.clear).rectTransform;
                     Set(cell.Graph, new Vector2(.05f, .24f), new Vector2(.95f, .65f), new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
@@ -217,22 +272,43 @@ namespace ManakaDGLab.Telemetry
                     }
                 }
                 _eventBg = Image("EventStrip", _root.transform, new Color(.08f, .025f, .08f, .35f));
-                _evtATitle = Text("EvtATitle", _eventBg.transform, "CAN'T STOP", font, 10, Pink);
-                Set(_evtATitle.rectTransform, new Vector2(.04f, .58f), new Vector2(.62f, 1), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
-                _evtAValue = Text("EvtAValue", _eventBg.transform, "", font, 15, Color.white);
+                // Two independent boxes: 不刷RP就会死 on the left, 失败惩罚 on the
+                // right. The divider is the visible split.
+                _evtCellA = Image("EvtBoxA", _eventBg.transform, new Color(1f, .27f, .65f, .10f));
+                _evtCellB = Image("EvtBoxB", _eventBg.transform, new Color(.79f, .66f, 1f, .10f));
+                _evtDivider = Image("EvtDivider", _eventBg.transform, new Color(1f, .6f, .8f, .28f));
+                Set(_evtDivider.rectTransform, new Vector2(.5f, .1f), new Vector2(.5f, .9f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(1, 0));
+                _evtATitle = Text("EvtATitle", _evtCellA.transform, "不刷RP就会死", font, 10, Pink);
+                Set(_evtATitle.rectTransform, new Vector2(.05f, .56f), new Vector2(.58f, 1), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
+                _evtAValue = Text("EvtAValue", _evtCellA.transform, "", font, 15, Color.white);
                 _evtAValue.alignment = TextAnchor.MiddleRight;
-                Set(_evtAValue.rectTransform, new Vector2(.58f, .50f), new Vector2(.96f, 1), new Vector2(1, .5f), Vector2.zero, Vector2.zero);
-                _evtAMeta = Text("EvtAMeta", _eventBg.transform, "", font, 8, Pink);
-                Set(_evtAMeta.rectTransform, new Vector2(.04f, 0), new Vector2(.96f, .48f), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
-                _evtBTitle = Text("EvtBTitle", _eventBg.transform, "FAIL", font, 10, Lilac);
-                Set(_evtBTitle.rectTransform, new Vector2(.54f, .58f), new Vector2(.74f, 1), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
-                _evtBValue = Text("EvtBValue", _eventBg.transform, "", font, 15, Color.white);
+                Set(_evtAValue.rectTransform, new Vector2(.56f, .50f), new Vector2(.96f, 1), new Vector2(1, .5f), Vector2.zero, Vector2.zero);
+                _evtAMeta = Text("EvtAMeta", _evtCellA.transform, "", font, 8, Pink);
+                Set(_evtAMeta.rectTransform, new Vector2(.05f, 0), new Vector2(.96f, .48f), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
+                _evtBTitle = Text("EvtBTitle", _evtCellB.transform, "失败惩罚", font, 10, Lilac);
+                Set(_evtBTitle.rectTransform, new Vector2(.05f, .56f), new Vector2(.58f, 1), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
+                _evtBValue = Text("EvtBValue", _evtCellB.transform, "", font, 15, Color.white);
                 _evtBValue.alignment = TextAnchor.MiddleRight;
-                Set(_evtBValue.rectTransform, new Vector2(.74f, .50f), new Vector2(.96f, 1), new Vector2(1, .5f), Vector2.zero, Vector2.zero);
-                _evtBMeta = Text("EvtBMeta", _eventBg.transform, "", font, 8, Lilac);
-                Set(_evtBMeta.rectTransform, new Vector2(.54f, 0), new Vector2(.96f, .48f), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
-                _layout = ""; _panel.SetActive(false);
+                Set(_evtBValue.rectTransform, new Vector2(.56f, .50f), new Vector2(.96f, 1), new Vector2(1, .5f), Vector2.zero, Vector2.zero);
+                _evtBMeta = Text("EvtBMeta", _evtCellB.transform, "", font, 8, Lilac);
+                Set(_evtBMeta.rectTransform, new Vector2(.05f, 0), new Vector2(.96f, .48f), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
+                _layout = ""; _hasBoxA = _hasBoxB = false; _panel.SetActive(false);
             } catch (Exception error) { Plugin.PluginLog.LogError("Custom HUD: " + error.Message); Destroy(); }
+        }
+
+        private static Font CreateHudFont()
+        {
+            try
+            {
+                Font dynamic = Font.CreateDynamicFontFromOSFont(
+                    new[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "Arial" }, 32);
+                if (dynamic != null) return dynamic;
+            }
+            catch (Exception error)
+            {
+                Plugin.PluginLog.LogWarning("Chinese HUD font unavailable: " + error.Message);
+            }
+            return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         }
 
         private static Image Image(string name, Transform parent, Color color) {
@@ -261,8 +337,9 @@ namespace ManakaDGLab.Telemetry
         internal static void Destroy() {
             if (_root != null) UnityEngine.Object.Destroy(_root);
             _root = _panel = null; _eventBg = null;
+            _evtCellA = _evtCellB = _evtDivider = null;
             _evtATitle = _evtAValue = _evtAMeta = _evtBTitle = _evtBValue = _evtBMeta = null;
-            _layout = ""; _wasVisible = false;
+            _layout = ""; _wasVisible = false; _hasBoxA = _hasBoxB = false;
         }
     }
 }
