@@ -13,10 +13,17 @@ class SanitizeTests(unittest.TestCase):
         self.assertEqual(clean["ovc_level"], DEFAULTS["ovc_level"])
         self.assertEqual(clean["failure_count"], 1)
         self.assertEqual(clean["punish_seconds"], 300)
-        self.assertEqual(clean["target_rp"], 0.0)
+        self.assertEqual(clean["target_rp"], 100)
 
     def test_unknown_payload_falls_back_to_defaults(self):
         self.assertEqual(sanitize(None), DEFAULTS)
+
+    def test_home_rp_target_range_is_100_to_5000(self):
+        self.assertEqual(sanitize({"target_rp": 0})["target_rp"], 100)
+        self.assertEqual(sanitize({"target_rp": 99})["target_rp"], 100)
+        self.assertEqual(sanitize({"target_rp": 1234})["target_rp"], 1234)
+        self.assertEqual(sanitize({"target_rp": 99999})["target_rp"], 5000)
+        self.assertEqual(DEFAULTS["target_rp"], 100)
 
     def test_home_stage_is_the_apartment_only(self):
         self.assertTrue(is_home_stage("Apart"))
@@ -103,7 +110,7 @@ class HomeTests(unittest.TestCase):
     def engine(self, **overrides):
         settings = {**DEFAULTS, "can_stop": True, "rp_rate": 5.0, "rp_seconds": 3,
                     "punish_seconds": 10, "failure": True, "home_rp_check": True,
-                    "target_rp": 10.0, "failure_count": 99}
+                    "target_rp": 100.0, "failure_count": 99}
         settings.update(overrides)
         return EventEngine(settings)
 
@@ -148,7 +155,7 @@ class HomeTests(unittest.TestCase):
         self.assertGreater(state.rp_stall, 0.0)
 
     def test_short_trip_fires_on_the_way_back(self):
-        engine = self.engine(target_rp=10.0)
+        engine = self.engine(target_rp=100.0)
         now = 0.0
         # Leave home with 100 earned RP, only gain 4 while outside.
         earn = 100.0
@@ -167,13 +174,13 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(state.reason, "home")
 
     def test_meeting_the_target_does_not_count(self):
-        engine = self.engine(target_rp=3.0)
+        engine = self.engine(target_rp=100.0)
         now = 0.0
-        earn = 50.0
+        earn = 0.0
         engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         for _ in range(10):
             now += 0.1
-            earn += 0.5
+            earn += 20.0
             engine.tick(now, rp=earn, game_over=False, stage=self.OUTSIDE, earn_rp=earn)
         now += 0.1
         state = engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
@@ -184,7 +191,7 @@ class HomeTests(unittest.TestCase):
     def test_trip_started_mid_session_does_not_count(self):
         # Control center restarted while the player was already outside: the
         # earned counter has no home baseline, so coming back must not punish.
-        engine = self.engine(target_rp=10.0, failure_count=99)
+        engine = self.engine(target_rp=100.0, failure_count=99)
         now = 0.0
         earn = 500.0
         for _ in range(4):
@@ -198,7 +205,7 @@ class HomeTests(unittest.TestCase):
         self.assertFalse(state.punishing)
 
     def test_each_trip_starts_from_zero(self):
-        engine = self.engine(target_rp=10.0, failure_count=99)
+        engine = self.engine(target_rp=100.0, failure_count=99)
         now = 0.0
         earn = 0.0
         engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
@@ -216,7 +223,7 @@ class HomeTests(unittest.TestCase):
         self.assertAlmostEqual(state.outside_earned, 2.0, delta=0.1)
 
     def test_home_check_can_be_disabled(self):
-        engine = self.engine(target_rp=10.0, home_rp_check=False)
+        engine = self.engine(target_rp=100.0, home_rp_check=False)
         now = 0.0
         earn = 0.0
         now += 0.1
@@ -287,13 +294,13 @@ class EventHudPacketTests(unittest.TestCase):
     def settings(self, **overrides):
         settings = {**DEFAULTS, "can_stop": True, "failure": True, "rp_rate": 0.2,
                     "rp_seconds": 10, "failure_count": 3, "home_rp_check": True,
-                    "target_rp": 10.0}
+                    "target_rp": 100.0}
         settings.update(overrides)
         return settings
 
     def state(self, **overrides):
         state = EventState(rp_rate=0.31, rp_stall=4.0, failures=1, outside=True,
-                           outside_earned=2.0, target_rp=10.0)
+                           outside_earned=2.0, target_rp=100.0)
         for key, value in overrides.items():
             setattr(state, key, value)
         return state
@@ -316,7 +323,7 @@ class EventHudPacketTests(unittest.TestCase):
         self.assertIn("阈值 0.20", f[7])
         self.assertIn("距触发 6秒", f[7])
         self.assertEqual(f[9], "1/3")
-        self.assertIn("本次 2.0/10.0", f[10])
+        self.assertIn("本次 2.0/100", f[10])
         self.assertEqual(f[11], "6.0")
         self.assertEqual(f[12], "1")       # six seconds left -> urgent
 
@@ -342,7 +349,7 @@ class EventHudPacketTests(unittest.TestCase):
         self.assertEqual(f[7], "不计时")
         self.assertEqual(f[11], "-1.0")
         self.assertEqual(f[12], "0")
-        self.assertIn("回家 4.0/10.0", f[10])
+        self.assertIn("回家 4.0/100", f[10])
 
     def test_urgent_switches_to_the_countdown_owner(self):
         punishing = self.state(punishing=True, remaining=8.0, reason="failure", rp_stall=0.0)

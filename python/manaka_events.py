@@ -30,7 +30,7 @@ DEFAULTS = {
     "failure": False,
     "failure_count": 3,      # failures above this value fire the punishment
     "home_rp_check": True,   # compare trip earnings when returning to Residence
-    "target_rp": 10.0,       # RP required for one outside trip
+    "target_rp": 100.0,      # RP required for one outside trip (100-5000)
     "punish_seconds": 10.0,
     "wave": "official_pulsating",
     "strength": 60,
@@ -78,7 +78,7 @@ def sanitize(raw) -> dict:
     except (TypeError, ValueError):
         data["failure_count"] = int(DEFAULTS["failure_count"])
     try:
-        data["target_rp"] = round(_clamp(float(data["target_rp"]), 0.0, 10000.0), 1)
+        data["target_rp"] = int(round(_clamp(float(data["target_rp"]), 100.0, 5000.0)))
     except (TypeError, ValueError):
         data["target_rp"] = DEFAULTS["target_rp"]
     try:
@@ -351,15 +351,15 @@ def event_hud_packet(sequence: int, settings, state, visible: bool) -> str:
             # shows one. The failure box just reports the state and the trip.
             meta_b = "惩罚中"
             if home_check and state.last_trip_earned:
-                meta_b += f" · 回家 {state.last_trip_earned:.1f}/{target:.1f}"
+                meta_b += f" · 回家 {state.last_trip_earned:.1f}/{target:.0f}"
         elif home_check:
             if at_home:
-                meta_b = (f"回家 {state.last_trip_earned:.1f}/{target:.1f}"
-                          if state.last_trip_earned else f"等外出 · 目标 {target:.1f}")
+                meta_b = (f"回家 {state.last_trip_earned:.1f}/{target:.0f}"
+                          if state.last_trip_earned else f"等外出 · 目标 {target:.0f}")
             elif state.outside:
-                meta_b = f"本次 {state.outside_earned:.1f}/{target:.1f}"
+                meta_b = f"本次 {state.outside_earned:.1f}/{target:.0f}"
             else:
-                meta_b = f"目标 {target:.1f}"
+                meta_b = f"目标 {target:.0f}"
         else:
             remaining = max(1, int(settings["failure_count"]) - int(state.failures) + 1)
             meta_b = f"再失败 {remaining} 次触发"

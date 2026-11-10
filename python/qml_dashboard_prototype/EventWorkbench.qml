@@ -29,7 +29,10 @@ Item {
     readonly property int failures: state.failures !== undefined ? state.failures : 0
     readonly property real outsideEarned: state.outsideEarned !== undefined ? state.outsideEarned : 0
     readonly property real lastTripEarned: state.lastTripEarned !== undefined ? state.lastTripEarned : 0
-    readonly property real targetRp: state.targetRp !== undefined ? state.targetRp : (draft.target_rp !== undefined ? draft.target_rp : 0)
+    readonly property real targetRp: state.targetRp !== undefined ? state.targetRp : (draft.target_rp !== undefined ? draft.target_rp : 100)
+    // The home-return quota is configurable from 100 to 5000 RP.
+    readonly property int targetSetting: Math.min(5000, Math.max(100,
+        Math.round((draft.target_rp !== undefined ? draft.target_rp : 100) / 10) * 10))
     readonly property bool outside: state.outside === true
     readonly property int cols: content.width < 980 ? 1 : 2
     readonly property real colWidth: cols === 1 ? content.width : (content.width - 15) / 2
@@ -245,13 +248,13 @@ Item {
                         Layout.fillWidth: true
                         Label { text: page.tr("回家目标 RP", "Home-return RP target") }
                         Item { Layout.fillWidth: true }
-                        Text { text: Number(page.draft.target_rp !== undefined ? page.draft.target_rp : 0).toFixed(1) + " RP"; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { text: page.targetSetting + " RP"; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
                     }
                     Slider {
-                        Layout.fillWidth: true; from: 0; to: 100; stepSize: 0.1
-                        value: page.draft.target_rp !== undefined ? page.draft.target_rp : 0
+                        Layout.fillWidth: true; from: 100; to: 5000; stepSize: 10
+                        value: page.targetSetting
                         enabled: page.draft.failure === true && page.draft.home_rp_check === true
-                        onMoved: page.change("target_rp", Math.round(value * 10) / 10)
+                        onMoved: page.change("target_rp", Math.round(value / 10) * 10)
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -283,8 +286,8 @@ Item {
                                 Text { text: page.tr("本次外出已获", "Earned this trip"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
                                 Text {
                                     text: page.atHome
-                                          ? (page.lastTripEarned > 0 ? page.lastTripEarned.toFixed(1) + " / " + page.targetRp.toFixed(1) + " RP" : page.tr("在自宅", "At home"))
-                                          : page.outsideEarned.toFixed(1) + " / " + page.targetRp.toFixed(1) + " RP"
+                                          ? (page.lastTripEarned > 0 ? page.lastTripEarned.toFixed(1) + " / " + Math.round(page.targetRp) + " RP" : page.tr("在自宅", "At home"))
+                                          : page.outsideEarned.toFixed(1) + " / " + Math.round(page.targetRp) + " RP"
                                     color: page.atHome ? page.t.muted : page.t.accent
                                     font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.DemiBold
                                 }
