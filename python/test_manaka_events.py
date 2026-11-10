@@ -169,9 +169,9 @@ class HomeTests(unittest.TestCase):
         now += 0.1
         state = engine.tick(now, rp=earn, game_over=False, stage=self.HOME, earn_rp=earn)
         self.assertTrue(state.home_rp_failed)
-        self.assertEqual(state.failures, 1)
         self.assertTrue(state.punishing)
         self.assertEqual(state.reason, "home")
+        self.assertEqual(state.failures, 0)   # punished on the spot -> cleared
 
     def test_meeting_the_target_does_not_count(self):
         engine = self.engine(target_rp=100.0)
@@ -235,16 +235,17 @@ class HomeTests(unittest.TestCase):
 
 
 class FailureTests(unittest.TestCase):
-    def test_failure_threshold_needs_more_than_the_value(self):
+    def test_failure_threshold_fires_on_reaching_it(self):
         engine = EventEngine({**DEFAULTS, "failure": True, "failure_count": 3, "punish_seconds": 5})
         now = 0.0
-        for _ in range(3):
+        for _ in range(2):
             now += 1.0
             state = engine.tick(now, rp=0, game_over=True)
             now += 1.0
             state = engine.tick(now, rp=0, game_over=False)
         self.assertFalse(state.punishing)
-        self.assertEqual(state.failures, 3)
+        self.assertEqual(state.failures, 2)
+        # The third failure reaches the threshold: punish and clear the counter.
         now += 1.0
         state = engine.tick(now, rp=0, game_over=True)
         self.assertTrue(state.punishing)
@@ -252,12 +253,17 @@ class FailureTests(unittest.TestCase):
         self.assertEqual(state.failures, 0)
 
     def test_holding_game_over_does_not_recount(self):
-        engine = EventEngine({**DEFAULTS, "failure": True, "failure_count": 1})
+        engine = EventEngine({**DEFAULTS, "failure": True, "failure_count": 1,
+                              "punish_seconds": 30})
         now = 0.0
         for _ in range(10):
             now += 0.1
             engine.tick(now, rp=0, game_over=True)
-        self.assertEqual(engine.state.failures, 1)
+        # One rising edge: the punishment fires once and the counter is zeroed,
+        # even though game_over stays true for every packet.
+        self.assertTrue(engine.state.punishing)
+        self.assertEqual(engine.state.failures, 0)
+        self.assertAlmostEqual(engine.state.remaining, 29.0, delta=0.3)
 
     def test_full_npc_alert_counts_as_a_failure(self):
         engine = EventEngine({**DEFAULTS, "failure": True, "failure_count": 1, "punish_seconds": 5})
@@ -266,19 +272,18 @@ class FailureTests(unittest.TestCase):
             now += 0.5
             engine.tick(now, rp=0, game_over=False, alert=0.2)
         self.assertEqual(engine.state.failures, 0)
-        # Gauge fills up once: one failure.
-        for _ in range(4):
-            now += 0.5
-            engine.tick(now, rp=0, game_over=False, alert=1.0)
-        self.assertEqual(engine.state.failures, 1)
-        self.assertFalse(engine.state.punishing)
+        # Gauge fills up once: one failure, which already reaches the threshold.
+        now += 0.5
+        state = engine.tick(now, rp=0, game_over=False, alert=1.0)
+        self.assertTrue(state.punishing)
+        self.assertEqual(state.reason, "failure")
+        self.assertEqual(state.failures, 0)
         # It has to drop below the clear threshold and fill again to recount.
         now += 0.5
         engine.tick(now, rp=0, game_over=False, alert=0.1)
         now += 0.5
         state = engine.tick(now, rp=0, game_over=False, alert=1.0)
-        self.assertTrue(state.punishing)
-        self.assertEqual(state.reason, "failure")
+        self.assertEqual(state.failures, 0)
 
     def test_rate_still_reports_while_paused(self):
         engine = EventEngine({**DEFAULTS, "can_stop": True})
@@ -288,6 +293,57 @@ class FailureTests(unittest.TestCase):
             state = engine.tick(now, rp=0.0, game_over=False, active=False)
         self.assertIsNotNone(state.rp_rate)
         self.assertEqual(state.rp_stall, 0.0)
+
+
+class FailureResetTests(unittest.TestCase):
+    """The counter must go back to 0 the moment a punishment fires."""
+
+    def test_reaching_the_threshold_clears_the_counter(self):
+        engine = EventEngine({**DEFAULTS, "failure": True, "failure_count": 3,
+                              "punish_seconds": 30})
+        now = 0.0
+        for _ in range(2):
+            now += 1
+            engine.tick(now, rp=0, game_over=True)
+            now += 1
+            engine.tick(now, rp=0, game_over=False)
+        self.assertEqual(engine.state.failures, 2)
+        now += 1
+        state = engine.tick(now, rp=0, game_over=True)
+        self.assertTrue(state.punishing)
+        self.assertEqual(state.failures, 0)
+
+    def test_short_trip_clears_the_counter_even_below_the_threshold(self):
+        settings = {**DEFAULTS, "failure": True, "failure_count": 3,
+                    "home_rp_check": True, "target_rp": 100, "punish_seconds": 30}
+        engine = EventEngine(settings)
+        now = 0.0
+        earn = 0.0
+        engine.tick(now, rp=earn, game_over=False, stage="Apart", earn_rp=earn)
+        # Two ordinary failures first.
+        for _ in range(2):
+            now += 1
+            engine.tick(now, rp=earn, game_over=True, stage="Residence", earn_rp=earn)
+            now += 1
+            engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        self.assertEqual(engine.state.failures, 2)
+        # A short trip home fires the punishment right there and clears the count.
+        now += 0.1
+        engine.tick(now, rp=earn, game_over=False, stage="Residence", earn_rp=earn)
+        now += 0.1
+        state = engine.tick(now, rp=earn, game_over=False, stage="Apart", earn_rp=earn)
+        self.assertTrue(state.home_rp_failed)
+        self.assertTrue(state.punishing)
+        self.assertEqual(state.reason, "home")
+        self.assertEqual(state.failures, 0)
+
+    def test_meta_reports_remaining_failures_with_reaching_semantics(self):
+        engine = EventEngine({**DEFAULTS, "failure": True, "failure_count": 3,
+                              "home_rp_check": False})
+        state = EventState(failures=1)
+        packet = event_hud_packet(1, {**DEFAULTS, "failure": True, "failure_count": 3,
+                                      "home_rp_check": False}, state, True)
+        self.assertIn("再失败 2 次触发", packet.split("|")[10])
 
 
 class EventHudPacketTests(unittest.TestCase):

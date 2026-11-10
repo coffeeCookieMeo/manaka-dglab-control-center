@@ -10,7 +10,7 @@ Two independent modes:
   threshold for long enough, a punishment fires.
 * 失败惩罚 (``failure``) -- game over, a full NPC alert gauge, or returning to
   the private home (``Apart``) without enough RP earned during the trip
-  each count one failure; more failures than ``failure_count`` fires it.
+  each count one failure; reaching ``failure_count`` fires it and clears the count.
 
 At home (``Apart`` only -- ``Residence`` is the 住宅区 neighbourhood outside and
 ``Suburbs`` is an unused legacy enum) the RP-or-die countdown is hidden and
@@ -28,7 +28,7 @@ DEFAULTS = {
     "rp_rate": 0.1,          # RP per second below this counts as stalled
     "rp_seconds": 10.0,      # stalled time before the punishment fires
     "failure": False,
-    "failure_count": 3,      # failures above this value fire the punishment
+    "failure_count": 3,      # reaching this many failures fires the punishment
     "home_rp_check": True,   # compare trip earnings when returning to Residence
     "target_rp": 100.0,      # RP required for one outside trip (100-5000)
     "punish_seconds": 10.0,
@@ -241,24 +241,25 @@ class EventEngine:
             self._alert_full = True
         self._previous_game_over = bool(game_over)
 
-        counted = bool(counted and trip_active)
+        counted = bool(counted and trip_active and settings["failure"])
+        threshold = max(1, int(settings["failure_count"]))
         if counted:
             self._failures += 1
         if quota_failed:
             self._failures += 1
 
         if quota_failed:
-            # Walked back in short of the quota: the failure is counted and the
-            # punishment fires right here, before the player can settle in.
-            if self._failures > int(settings["failure_count"]):
-                self._failures = 0
+            # Walking back in short of the quota is punished on the spot, so the
+            # counter goes back to zero at the same moment the shock starts.
+            self._failures = 0
             if settings["failure"] and now >= self._until:
                 self._start(now, "home")
-        elif counted and settings["failure"]:
-            if self._failures > int(settings["failure_count"]):
-                self._failures = 0
-                if now >= self._until:
-                    self._start(now, "failure")
+        elif counted and self._failures >= threshold:
+            # Reaching the threshold triggers the punishment and clears the
+            # counter, whether or not another punishment is still running.
+            self._failures = 0
+            if now >= self._until:
+                self._start(now, "failure")
 
         # --- 不刷RP就会死 ---------------------------------------------------
         rate = self._rate(now, rp)
@@ -361,7 +362,7 @@ def event_hud_packet(sequence: int, settings, state, visible: bool) -> str:
             else:
                 meta_b = f"目标 {target:.0f}"
         else:
-            remaining = max(1, int(settings["failure_count"]) - int(state.failures) + 1)
+            remaining = max(1, int(settings["failure_count"]) - int(state.failures))
             meta_b = f"再失败 {remaining} 次触发"
 
     return (f"MANAKA_EVENT_V1|{int(sequence)}|{1 if visible else 0}|"
