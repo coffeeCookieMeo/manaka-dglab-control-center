@@ -129,7 +129,7 @@ class EventEngine:
         self.state.punishing = True
 
     def tick(self, now: float, rp: float, game_over: bool, *, active: bool = True,
-             alert: float = 0.0) -> EventState:
+             alert: float = 0.0, rate_hint: float | None = None) -> EventState:
         settings = self.settings
         dt = 0.0 if self._last is None else _clamp(now - self._last, 0.0, 0.5)
         self._last = now
@@ -151,6 +151,9 @@ class EventEngine:
         self._previous_game_over = bool(game_over)
 
         rate = self._rate(now, rp)
+        if rate_hint is not None:
+            # The game exposes its own RP/s counter; trust it over our delta.
+            rate = max(0.0, float(rate_hint))
         punishing = now < self._until
         if active and not punishing and settings["can_stop"] and rate is not None:
             if rate < float(settings["rp_rate"]):

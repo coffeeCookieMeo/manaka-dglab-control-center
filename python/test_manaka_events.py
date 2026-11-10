@@ -53,6 +53,15 @@ class CanStopTests(unittest.TestCase):
         self.assertIsNone(state.rp_rate)
         self.assertEqual(state.rp_stall, 0.0)
 
+    def test_game_reported_rate_overrides_the_rp_delta(self):
+        engine = self.engine(rp_rate=0.5, rp_seconds=30)
+        now = 0.0
+        for _ in range(10):
+            now += 0.1
+            state = engine.tick(now, rp=100.0, game_over=False, rate_hint=0.3)
+        self.assertAlmostEqual(state.rp_rate, 0.3)
+        self.assertGreater(state.rp_stall, 0.0)   # 0.3 < 0.5 -> it is stalled
+
     def test_punishment_expires(self):
         engine = self.engine(rp_seconds=1, punish_seconds=2)
         now = 0.0

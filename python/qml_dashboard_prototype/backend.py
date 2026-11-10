@@ -1010,6 +1010,8 @@ class ControlCenterBackend(V4DeviceBackend):
         self.event_state = EventState()
         self.ovc_punish_level = ""
         self._event_emit_at = 0.0
+        self._rp_debug_at = 0.0
+        self.earn_rp_value = 0.0
         self.ui_last_telemetry_emit = 0.0
         self.ui_page_index = 0
         try:
@@ -1505,6 +1507,7 @@ class ControlCenterBackend(V4DeviceBackend):
             "remaining": round(float(state.remaining), 1),
             "reason": state.reason,
             "rpRate": None if rate is None else round(float(rate), 2),
+            "rp": round(float(self.current_rp_value), 2),
             "rpStall": round(float(state.rp_stall), 1),
             "failures": int(state.failures),
             "canStop": bool(settings["can_stop"]),
@@ -3386,7 +3389,9 @@ class ControlCenterBackend(V4DeviceBackend):
         if settings["can_stop"]:
             rate = "--" if state.rp_rate is None else f"{state.rp_rate:.2f}"
             parts.append(f"RP {rate}/s")
-            parts.append(f"STALL {state.rp_stall:.1f}/{settings['rp_seconds']}s")
+            if not punishing:
+                left = max(0.0, float(settings["rp_seconds"]) - float(state.rp_stall))
+                parts.append(f"NEXT {left:.1f}s")
         if settings["failure"]:
             parts.append(f"FAIL {state.failures}/{settings['failure_count']}")
         text = " | ".join(parts)
@@ -3470,6 +3475,7 @@ class ControlCenterBackend(V4DeviceBackend):
             update_config({"known_actions": self.known_actions_value})
             self.configChanged.emit()
         self.current_rp_value = float(packet.get("currentRp", self.current_rp_value) or 0)
+        self.earn_rp_value = float(packet.get("earnRp", self.earn_rp_value) or 0)
         self.expose_exp_value = int(packet.get("exposeExp", self.expose_exp_value) or 0)
         self.current_save_slot_value = int(packet.get("currentSaveSlot", self.current_save_slot_value))
         self._tick_events(frame, packet)
@@ -3518,12 +3524,23 @@ class ControlCenterBackend(V4DeviceBackend):
         now = time.monotonic()
         active = not frame.safe_cut and self.telemetryOnline
         previous = self.event_state
-        state = self.events.tick(now, self.current_rp_value, bool(packet.get("gameOver")),
+        # Differentiate the game's monotonic "earned this session" counter; the
+        # save snapshot (currentRp) does not move while playing, and the game's
+        # own per-second field is itself a running total on this build.
+        rate_input = self.earn_rp_value if "earnRp" in packet else self.current_rp_value
+        state = self.events.tick(now, rate_input, bool(packet.get("gameOver")),
                                  active=active, alert=float(packet.get("maxNpcAlert", 0.0) or 0.0))
         settings = self.event_settings_value
         self.event_state = state
         if state.failures > previous.failures:
             self._log(f"失败计数：{state.failures}/{settings['failure_count']}（游戏失败或 NPC 警觉度满）")
+        if settings["can_stop"] and now - self._rp_debug_at >= 1.0:
+            # Kept as an audit trail: proves whether the game really moves RP.
+            self._rp_debug_at = now
+            device_audit.record("events.rp", rp=round(self.current_rp_value, 2),
+                                earn=round(self.earn_rp_value, 3),
+                                rate=None if state.rp_rate is None else round(state.rp_rate, 3),
+                                stall=round(state.rp_stall, 2))
         self.ovc_punish_level = (
             str(settings["ovc_level"]) if state.punishing and settings["ovc"] else ""
         )

@@ -619,6 +619,9 @@ namespace ManakaDGLab.Telemetry
                 string vibration = VibratorStateReader.Read(gameState);
                 int piston = gameState != null ? gameState.PistonMachineModeType : 0;
                 double currentRp = gameState != null ? gameState.CurrentRp : 0d;
+                // Monotonic "earned this session" counter; differentiating it
+                // gives the true RP/s, unlike CurrentRp which is a save snapshot.
+                double earnRp = gameState != null ? gameState.CurrentEarnThisTimeRp : 0d;
                 int exposeExp = gameState != null ? gameState.ExposeExp : 0;
                 int currentSaveSlot = SaveManager.CurrentSaveSlot;
 
@@ -626,6 +629,11 @@ namespace ManakaDGLab.Telemetry
                 bool gameOver = inGameManager != null
                     && inGameManager.TempInGameState != null
                     && inGameManager.TempInGameState.IsGameOver;
+                // CurrentRp is a snapshot that only moves on earn/apply; the
+                // per-second figure the game itself shows lives here.
+                float rpPerSec = inGameManager != null && inGameManager.TempInGameState != null
+                    ? inGameManager.TempInGameState.CurrentEarnThisTimePerSecRp
+                    : 0f;
                 int foundNpcId = -1;
 
                 bool watched = state != null
@@ -713,6 +721,8 @@ namespace ManakaDGLab.Telemetry
                     vibration,
                     piston,
                     currentRp,
+                    rpPerSec,
+                    earnRp,
                     exposeExp,
                     currentSaveSlot,
                     gameOver,
@@ -768,6 +778,8 @@ namespace ManakaDGLab.Telemetry
             string vibration,
             int piston,
             double currentRp,
+            float rpPerSec,
+            double earnRp,
             int exposeExp,
             int currentSaveSlot,
             bool gameOver,
@@ -805,6 +817,8 @@ namespace ManakaDGLab.Telemetry
                 + "\"vibration\":\"" + Escape(vibration) + "\","
                 + "\"piston\":" + piston.ToString(CultureInfo.InvariantCulture) + ","
                 + "\"currentRp\":" + currentRp.ToString("0.##", CultureInfo.InvariantCulture) + ","
+                + "\"rpPerSec\":" + rpPerSec.ToString("0.###", CultureInfo.InvariantCulture) + ","
+                + "\"earnRp\":" + earnRp.ToString("0.###", CultureInfo.InvariantCulture) + ","
                 + "\"exposeExp\":" + exposeExp.ToString(CultureInfo.InvariantCulture) + ","
                 + "\"currentSaveSlot\":" + currentSaveSlot.ToString(CultureInfo.InvariantCulture) + ","
                 + "\"gameOver\":" + JsonBool(gameOver) + ","

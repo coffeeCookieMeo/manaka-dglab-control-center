@@ -133,7 +133,7 @@ Item {
                     enabled: page.draft.can_stop === true
                     onMoved: page.change("rp_seconds", Math.round(value))
                 }
-                Hint { text: page.tr("当前：", "Now: ") + (page.rate < 0 ? "--" : page.rate.toFixed(2)) + " RP/s · " + page.stall.toFixed(1) + " / " + (page.draft.rp_seconds !== undefined ? page.draft.rp_seconds : 0) + " s" }
+                Hint { text: page.tr("当前速率 ", "Rate ") + (page.rate < 0 ? "--" : page.rate.toFixed(2)) + " RP/s · " + page.tr("已停滞 ", "stalled ") + page.stall.toFixed(1) + " / " + (page.draft.rp_seconds !== undefined ? page.draft.rp_seconds : 0) + " s" }
             }
 
             Card {
