@@ -3385,20 +3385,25 @@ class ControlCenterBackend(V4DeviceBackend):
         visible = bool(self.game_hud_enabled_value and fresh)
         punishing = bool(state.punishing)
         seconds = int(round(state.remaining)) if punishing else 0
-        parts = []
+        title_a = value_a = meta_a = ""
+        title_b = value_b = meta_b = ""
         if settings["can_stop"]:
-            rate = "--" if state.rp_rate is None else f"{state.rp_rate:.2f}"
-            parts.append(f"RP {rate}/s")
-            if not punishing:
+            title_a = "CAN'T STOP"
+            if punishing:
+                value_a = f"{seconds}s"
+                meta_a = "PUNISH"
+            else:
+                rate = "--" if state.rp_rate is None else f"{state.rp_rate:.2f}"
                 left = max(0.0, float(settings["rp_seconds"]) - float(state.rp_stall))
-                parts.append(f"NEXT {left:.1f}s")
+                value_a = f"{rate} RP/s"
+                meta_a = f"TARGET {float(settings['rp_rate']):.2f}  NEXT {left:.1f}s"
         if settings["failure"]:
-            parts.append(f"FAIL {state.failures}/{settings['failure_count']}")
-        text = " | ".join(parts)
-        if punishing:
-            text = f"PUNISH {seconds}s | " + text
+            title_b = "FAIL"
+            value_b = f"{state.failures}/{settings['failure_count']}"
+            meta_b = f"TARGET {settings['failure_count']}"
         packet = (f"MANAKA_EVENT_V1|{self.hud_sequence}|{1 if visible else 0}|"
-                  f"{1 if punishing else 0}|{seconds}|{text}|END")
+                  f"{1 if punishing else 0}|{seconds}|{title_a}|{value_a}|{meta_a}|"
+                  f"{title_b}|{value_b}|{meta_b}|END")
         try:
             self.hud_socket.sendto(packet.encode("ascii", "replace"), (UDP_HOST, HUD_PORT))
         except OSError:

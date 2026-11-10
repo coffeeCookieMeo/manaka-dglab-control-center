@@ -133,7 +133,33 @@ Item {
                     enabled: page.draft.can_stop === true
                     onMoved: page.change("rp_seconds", Math.round(value))
                 }
-                Hint { text: page.tr("当前速率 ", "Rate ") + (page.rate < 0 ? "--" : page.rate.toFixed(2)) + " RP/s · " + page.tr("已停滞 ", "stalled ") + page.stall.toFixed(1) + " / " + (page.draft.rp_seconds !== undefined ? page.draft.rp_seconds : 0) + " s" }
+                Rectangle {
+                    Layout.fillWidth: true; Layout.preferredHeight: 58; radius: 12
+                    color: page.t.panel2; border.color: page.t.border
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 18
+                        Column {
+                            Layout.fillWidth: true; spacing: 2
+                            Text { text: page.tr("当前速率", "Current rate"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                            Text { text: (page.rate < 0 ? "--" : page.rate.toFixed(2)) + " RP/s"; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Bold }
+                        }
+                        Column {
+                            Layout.fillWidth: true; spacing: 2
+                            Text { text: page.tr("目标阈值（低于即算停滞）", "Target (below counts as stalled)"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                            Text { text: Number(page.draft.rp_rate !== undefined ? page.draft.rp_rate : 0).toFixed(2) + " RP/s"; color: page.t.fg; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.DemiBold }
+                        }
+                        Column {
+                            Layout.fillWidth: true; spacing: 2
+                            Text { text: page.tr("已停滞 / 目标时长", "Stalled / target"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                            Text { text: page.stall.toFixed(1) + " s / " + (page.draft.rp_seconds !== undefined ? page.draft.rp_seconds : 0) + " s"; color: page.t.fg; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.DemiBold }
+                        }
+                        Column {
+                            Layout.fillWidth: true; spacing: 2
+                            Text { text: page.tr("距触发", "Until trigger"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                            Text { text: Math.max(0, (page.draft.rp_seconds !== undefined ? page.draft.rp_seconds : 0) - page.stall).toFixed(1) + " s"; color: page.t.accent; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Bold }
+                        }
+                    }
+                }
             }
 
             Card {
@@ -155,7 +181,23 @@ Item {
                     enabled: page.draft.failure === true
                     onMoved: page.change("failure_count", Math.round(value))
                 }
-                Hint { text: page.tr("当前累计失败：", "Failures so far: ") + page.failures + " / " + (page.draft.failure_count !== undefined ? page.draft.failure_count : 0) }
+                Rectangle {
+                    Layout.fillWidth: true; Layout.preferredHeight: 58; radius: 12
+                    color: page.t.panel2; border.color: page.t.border
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 18
+                        Column {
+                            Layout.fillWidth: true; spacing: 2
+                            Text { text: page.tr("当前累计失败", "Failures now"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                            Text { text: page.failures + " " + page.tr("次", "times"); color: page.t.violet; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Bold }
+                        }
+                        Column {
+                            Layout.fillWidth: true; spacing: 2
+                            Text { text: page.tr("目标阈值（超过即触发）", "Target (exceed to trigger)"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                            Text { text: (page.draft.failure_count !== undefined ? page.draft.failure_count : 0) + " " + page.tr("次", "times"); color: page.t.fg; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.DemiBold }
+                        }
+                    }
+                }
             }
 
             Item { Layout.fillHeight: true }

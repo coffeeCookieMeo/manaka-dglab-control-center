@@ -19,7 +19,9 @@ namespace ManakaDGLab.Telemetry
         }
         private static GameObject _root, _panel;
         private static Image _background;
-        private static Text _banner;
+        private static Image _eventBg;
+        private static Text _evtATitle, _evtAValue, _evtAMeta;
+        private static Text _evtBTitle, _evtBValue, _evtBMeta;
         private static readonly Cell[] Cells = new Cell[4];
         private static float _nextDraw, _nextSample;
         private static bool _wasVisible;
@@ -70,15 +72,41 @@ namespace ManakaDGLab.Telemetry
                 for (int bar = 0; bar < 5; bar++)
                     cell.Bars[bar].color = ratio > bar / 5f ? color : new Color(color.r, color.g, color.b, .13f);
             }
-            bool eventFresh = status.EventVisible && !string.IsNullOrEmpty(status.EventText)
+            bool hasA = !string.IsNullOrEmpty(status.EventAValue);
+            bool hasB = !string.IsNullOrEmpty(status.EventBValue);
+            bool eventFresh = status.EventVisible && (hasA || hasB)
                 && Environment.TickCount64 - status.EventReceivedAt <= 1500;
-            if (_banner != null) {
-                _banner.gameObject.SetActive(eventFresh);
-                if (eventFresh) {
-                    _banner.text = status.EventText;
-                    _banner.color = status.EventPunishing
-                        ? new Color(1f, .35f, .38f, 1f)
-                        : new Color(1f, .86f, .6f, .95f);
+            if (_eventBg != null) {
+                _eventBg.gameObject.SetActive(eventFresh);
+                _evtATitle.gameObject.SetActive(eventFresh && hasA);
+                _evtAValue.gameObject.SetActive(eventFresh && hasA);
+                _evtAMeta.gameObject.SetActive(eventFresh && hasA);
+                _evtBTitle.gameObject.SetActive(eventFresh && hasB);
+                _evtBValue.gameObject.SetActive(eventFresh && hasB);
+                _evtBMeta.gameObject.SetActive(eventFresh && hasB);
+            }
+            if (eventFresh) {
+                Color hot = new Color(1f, .36f, .42f, 1f);
+                Color aColor = status.EventPunishing ? hot : Pink;
+                Color bColor = status.EventPunishing ? hot : Lilac;
+                _eventBg.color = status.EventPunishing
+                    ? new Color(.30f, .03f, .08f, Mathf.Min(.92f, status.Opacity / 100f + .35f))
+                    : new Color(.08f, .025f, .08f, status.Opacity / 100f);
+                if (hasA) {
+                    _evtATitle.text = status.EventATitle;
+                    _evtAValue.text = status.EventAValue;
+                    _evtAMeta.text = status.EventAMeta;
+                    _evtATitle.color = aColor;
+                    _evtAValue.color = status.EventPunishing ? hot : Color.white;
+                    _evtAMeta.color = aColor;
+                }
+                if (hasB) {
+                    _evtBTitle.text = status.EventBTitle;
+                    _evtBValue.text = status.EventBValue;
+                    _evtBMeta.text = status.EventBMeta;
+                    _evtBTitle.color = bColor;
+                    _evtBValue.color = status.EventPunishing ? hot : Color.white;
+                    _evtBMeta.color = bColor;
                 }
             }
         }
@@ -113,11 +141,16 @@ namespace ManakaDGLab.Telemetry
             _background.color = status.EventPunishing
                 ? new Color(.26f, .03f, .07f, Mathf.Min(0.9f, status.Opacity / 100f + .35f))
                 : new Color(.08f, .025f, .08f, status.Opacity / 100f);
-            if (_banner != null) {
-                Set(_banner.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1),
-                    new Vector2(6f * scale, -(height + 4f * scale)),
-                    new Vector2(Mathf.Max(60, width - 12f * scale), 20f * scale));
-                _banner.fontSize = Mathf.Max(8, Mathf.RoundToInt(12 * scale));
+            if (_eventBg != null) {
+                float stripHeight = 54f * scale;
+                Set(_eventBg.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1),
+                    new Vector2(left, -(top + height + 6f * scale)), new Vector2(width, stripHeight));
+                _evtATitle.fontSize = Mathf.Max(8, Mathf.RoundToInt(10 * scale));
+                _evtAValue.fontSize = Mathf.Max(10, Mathf.RoundToInt(15 * scale));
+                _evtAMeta.fontSize = Mathf.Max(7, Mathf.RoundToInt(8 * scale));
+                _evtBTitle.fontSize = _evtATitle.fontSize;
+                _evtBValue.fontSize = _evtAValue.fontSize;
+                _evtBMeta.fontSize = _evtAMeta.fontSize;
             }
             int index = 0;
             for (int i = 0; i < 4; i++) {
@@ -183,8 +216,21 @@ namespace ManakaDGLab.Telemetry
                         Set(cell.Bars[j].rectTransform, new Vector2(.53f + j * .08f, .1f), new Vector2(.58f + j * .08f, .25f + j * .07f), new Vector2(.5f, 0), Vector2.zero, Vector2.zero);
                     }
                 }
-                _banner = Text("EventBanner", _panel.transform, "", font, 12, new Color(1f, .86f, .6f, .95f));
-                _banner.alignment = TextAnchor.MiddleLeft;
+                _eventBg = Image("EventStrip", _root.transform, new Color(.08f, .025f, .08f, .35f));
+                _evtATitle = Text("EvtATitle", _eventBg.transform, "CAN'T STOP", font, 10, Pink);
+                Set(_evtATitle.rectTransform, new Vector2(.04f, .58f), new Vector2(.62f, 1), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
+                _evtAValue = Text("EvtAValue", _eventBg.transform, "", font, 15, Color.white);
+                _evtAValue.alignment = TextAnchor.MiddleRight;
+                Set(_evtAValue.rectTransform, new Vector2(.58f, .50f), new Vector2(.96f, 1), new Vector2(1, .5f), Vector2.zero, Vector2.zero);
+                _evtAMeta = Text("EvtAMeta", _eventBg.transform, "", font, 8, Pink);
+                Set(_evtAMeta.rectTransform, new Vector2(.04f, 0), new Vector2(.96f, .48f), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
+                _evtBTitle = Text("EvtBTitle", _eventBg.transform, "FAIL", font, 10, Lilac);
+                Set(_evtBTitle.rectTransform, new Vector2(.54f, .58f), new Vector2(.74f, 1), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
+                _evtBValue = Text("EvtBValue", _eventBg.transform, "", font, 15, Color.white);
+                _evtBValue.alignment = TextAnchor.MiddleRight;
+                Set(_evtBValue.rectTransform, new Vector2(.74f, .50f), new Vector2(.96f, 1), new Vector2(1, .5f), Vector2.zero, Vector2.zero);
+                _evtBMeta = Text("EvtBMeta", _eventBg.transform, "", font, 8, Lilac);
+                Set(_evtBMeta.rectTransform, new Vector2(.54f, 0), new Vector2(.96f, .48f), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
                 _layout = ""; _panel.SetActive(false);
             } catch (Exception error) { Plugin.PluginLog.LogError("Custom HUD: " + error.Message); Destroy(); }
         }
@@ -214,7 +260,9 @@ namespace ManakaDGLab.Telemetry
         }
         internal static void Destroy() {
             if (_root != null) UnityEngine.Object.Destroy(_root);
-            _root = _panel = null; _banner = null; _layout = ""; _wasVisible = false;
+            _root = _panel = null; _eventBg = null;
+            _evtATitle = _evtAValue = _evtAMeta = _evtBTitle = _evtBValue = _evtBMeta = null;
+            _layout = ""; _wasVisible = false;
         }
     }
 }

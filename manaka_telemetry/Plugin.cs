@@ -80,11 +80,16 @@ namespace ManakaDGLab.Telemetry
         internal float[] Caps = new float[] { 30, 30, 30, 30 };
         internal float[] Pulses = new float[4];
         internal long ReceivedAt;
-        // Event banner (separate MANAKA_EVENT_V1 datagram on the same port).
+        // Event strip (separate MANAKA_EVENT_V1 datagram on the same port).
         internal bool EventVisible;
         internal bool EventPunishing;
         internal int EventSeconds;
-        internal string EventText = "";
+        internal string EventATitle = "";
+        internal string EventAValue = "";
+        internal string EventAMeta = "";
+        internal string EventBTitle = "";
+        internal string EventBValue = "";
+        internal string EventBMeta = "";
         internal long EventReceivedAt;
 
         internal HudStatus Copy()
@@ -175,7 +180,12 @@ namespace ManakaDGLab.Telemetry
                                 parsed.EventVisible = _status.EventVisible;
                                 parsed.EventPunishing = _status.EventPunishing;
                                 parsed.EventSeconds = _status.EventSeconds;
-                                parsed.EventText = _status.EventText;
+                                parsed.EventATitle = _status.EventATitle;
+                                parsed.EventAValue = _status.EventAValue;
+                                parsed.EventAMeta = _status.EventAMeta;
+                                parsed.EventBTitle = _status.EventBTitle;
+                                parsed.EventBValue = _status.EventBValue;
+                                parsed.EventBMeta = _status.EventBMeta;
                                 parsed.EventReceivedAt = _status.EventReceivedAt;
                             }
                             _status = parsed;
@@ -205,9 +215,8 @@ namespace ManakaDGLab.Telemetry
         private static void ApplyEventPacket(string value)
         {
             string[] parts = (value ?? string.Empty).Split('|');
-            // The banner text may itself contain the field separator, so only
-            // the six framing fields are positional; rejoin the rest.
-            if (parts.Length < 7 || parts[parts.Length - 1] != "END") return;
+            // MANAKA_EVENT_V1|seq|visible|punishing|seconds|aTitle|aValue|aMeta|bTitle|bValue|bMeta|END
+            if (parts.Length < 12 || parts[parts.Length - 1] != "END") return;
             int visible, punishing, seconds;
             if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out visible)
                 || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out punishing)
@@ -215,19 +224,25 @@ namespace ManakaDGLab.Telemetry
             {
                 return;
             }
-            string banner = string.Join("|", parts, 5, parts.Length - 6);
+            string aTitle = parts[5], aValue = parts[6], aMeta = parts[7];
+            string bTitle = parts[8], bValue = parts[9], bMeta = string.Join("|", parts, 10, parts.Length - 11);
             lock (Gate)
             {
                 if (_status == null) _status = new HudStatus();
                 _status.EventVisible = visible != 0;
                 _status.EventPunishing = punishing != 0;
                 _status.EventSeconds = seconds;
-                _status.EventText = banner;
+                _status.EventATitle = aTitle;
+                _status.EventAValue = aValue;
+                _status.EventAMeta = aMeta;
+                _status.EventBTitle = bTitle;
+                _status.EventBValue = bValue;
+                _status.EventBMeta = bMeta;
                 _status.EventReceivedAt = Environment.TickCount64;
                 if (!_loggedEventPacket && visible != 0)
                 {
                     _loggedEventPacket = true;
-                    Plugin.PluginLog.LogInfo("First HUD event line: " + banner);
+                    Plugin.PluginLog.LogInfo("First HUD event line: " + aTitle + " " + aValue + " | " + bTitle + " " + bValue);
                 }
             }
         }
