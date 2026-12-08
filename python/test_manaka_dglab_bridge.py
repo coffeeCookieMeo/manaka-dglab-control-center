@@ -13,7 +13,9 @@ class ProtocolEncodingTests(unittest.TestCase):
     def test_strength_is_clamped_to_user_hard_cap(self):
         self.assertEqual(strength_message("A", 90, 30), "strength-1+2+30")
         self.assertEqual(strength_message("B", -2, 30), "strength-2+2+0")
-        self.assertEqual(clamp_strength(250, 200), 100)
+        self.assertEqual(clamp_strength(250, 200), 200)
+        self.assertEqual(clamp_strength(210), 200)
+        self.assertEqual(clamp_strength(150), 150)
 
     def test_wave_frames_are_validated(self):
         self.assertEqual(

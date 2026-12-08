@@ -82,7 +82,7 @@ class V4UnitTests(unittest.TestCase):
         raw["slotState"]["channelA"]["intensityMax"]=9
         self.assertEqual(bridge._channel_strength("A"),0)
 
-    def test_ovc_200_output_request_keeps_device_limit(self):
+    def test_coyote_200_output_request_keeps_device_limit(self):
         from unittest.mock import MagicMock
         with patch("manaka_devices.dglab_bridge.ipv4_interfaces",return_value=[{"address":"127.0.0.1"}]):
             bridge = DGLabV4Bridge(queue.Queue(), port=0, host="127.0.0.1")
@@ -95,7 +95,7 @@ class V4UnitTests(unittest.TestCase):
         bridge.device_type = "COYOTE_030"
         bridge.update_auto_outputs(200, [], wave_key_a="idle", strength_b=200,
                                    frames_b=[], wave_key_b="idle", hard_cap=200)
-        self.assertEqual(bridge._loop.call_soon_threadsafe.call_args.args[-1], 100)
+        self.assertEqual(bridge._loop.call_soon_threadsafe.call_args.args[-1], 200)
         bridge._loop = None
 
     def test_accessory_and_fault_semantics_are_device_specific(self):
