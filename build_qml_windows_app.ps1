@@ -113,6 +113,7 @@ try {
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\VibrationPreview.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\OvcWaveEditor.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\ManakaHudPreview.qml');qml" `
+        --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\EventHudPreview.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\HudSettingsDialog.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\HudControlGroup.qml');qml" `
         --add-data "$(Join-Path $root 'python\qml_dashboard_prototype\SettingsPage.qml');qml" `

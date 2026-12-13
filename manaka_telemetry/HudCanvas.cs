@@ -19,15 +19,18 @@ namespace ManakaDGLab.Telemetry
         }
         private static GameObject _root, _panel;
         private static Image _background;
-        private static Image _eventBg, _evtCellA, _evtCellB;
-        private static Image _evtDivider;
-        private static Text _evtATitle, _evtAValue, _evtAMeta;
-        private static Text _evtBTitle, _evtBValue, _evtBMeta;
+        private sealed class EventCell {
+            internal Image Root, Rule, Fill;
+            internal Text Title, Value, Meta;
+        }
+        private static Image _eventBg, _center, _timeFill;
+        private static Text _cause, _seconds, _unit;
+        private static EventCell _a, _b;
+        private static int _lastSecond;
         private static readonly Cell[] Cells = new Cell[6];
         private static float _nextDraw, _nextSample;
         private static bool _wasVisible;
         private static string _layout = "";
-        private static bool _hasBoxA, _hasBoxB;
         private static readonly Color Pink = new Color(1f, .27f, .65f, .98f);
         private static readonly Color Lilac = new Color(.79f, .66f, 1f, .98f);
         private static readonly Color Gold = new Color(1f, .75f, .47f, .98f);
@@ -43,9 +46,8 @@ namespace ManakaDGLab.Telemetry
             if (_panel == null) return;
             if (_panel.activeSelf != visible) _panel.SetActive(visible);
             if (!visible) {
-                // The event strip lives on the canvas, not on the panel, so it
-                // has to be hidden explicitly when the HUD goes away.
                 if (_eventBg != null) _eventBg.gameObject.SetActive(false);
+                if (_center != null) _center.gameObject.SetActive(false);
                 _wasVisible = false;
                 return;
             }
@@ -58,8 +60,8 @@ namespace ManakaDGLab.Telemetry
             _nextDraw = Time.unscaledTime + 1f / 30f;
             RectTransform canvas = _root.GetComponent<RectTransform>();
             if (canvas == null || canvas.rect.width <= 1 || canvas.rect.height <= 1) return;
-            bool hasA = !string.IsNullOrEmpty(status.EventAValue);
-            bool hasB = !string.IsNullOrEmpty(status.EventBValue);
+            bool hasA = !string.IsNullOrEmpty(status.Events.AValue);
+            bool hasB = !string.IsNullOrEmpty(status.Events.BValue);
             string layout = status.Flags + ":" + status.Scale + ":" + status.Opacity + ":" + status.Anchor + ":" + status.X + ":" + status.Y + ":" + Screen.width + ":" + Screen.height + ":" + canvas.rect.width + ":" + canvas.rect.height + ":" + hasA + ":" + hasB;
             if (_layout != layout) { Layout(status, canvas.rect.width, canvas.rect.height, hasA, hasB); _layout = layout; }
             bool sample = Time.unscaledTime >= _nextSample;
@@ -85,81 +87,64 @@ namespace ManakaDGLab.Telemetry
                 for (int bar = 0; bar < 5; bar++)
                     cell.Bars[bar].color = ratio > bar / 5f ? color : new Color(color.r, color.g, color.b, .13f);
             }
-            DrawEventStrip(status, hasA, hasB);
+            DrawEvents(status.Events, hasA, hasB, Environment.TickCount64);
         }
 
-        private static void DrawEventStrip(HudStatus status, bool hasA, bool hasB)
+        private static void DrawEvents(EventHud e, bool hasA, bool hasB, long now)
         {
-            if (_eventBg == null) return;
-            bool eventFresh = status.EventVisible && (hasA || hasB)
-                && Environment.TickCount64 - status.EventReceivedAt <= 1500;
-            _eventBg.gameObject.SetActive(eventFresh);
-            if (!eventFresh) return;
-            if (_hasBoxA != hasA || _hasBoxB != hasB) {
-                _hasBoxA = hasA;
-                _hasBoxB = hasB;
-                PlaceEventBoxes(hasA, hasB);
-            }
-            _evtCellA.gameObject.SetActive(hasA);
-            _evtCellB.gameObject.SetActive(hasB);
-            _evtATitle.gameObject.SetActive(hasA);
-            _evtAValue.gameObject.SetActive(hasA);
-            _evtAMeta.gameObject.SetActive(hasA);
-            _evtBTitle.gameObject.SetActive(hasB);
-            _evtBValue.gameObject.SetActive(hasB);
-            _evtBMeta.gameObject.SetActive(hasB);
-            _evtDivider.gameObject.SetActive(hasA && hasB);
+            bool show = e.Fresh(now) && (hasA || hasB);
+            _eventBg.gameObject.SetActive(show);
+            int seconds = show ? e.CenterSeconds(now) : 0;
+            _center.gameObject.SetActive(seconds > 0);
+            if (!show) return;
 
-            float scale = status.Scale / 100f;
-            bool blinkOn = (Environment.TickCount64 / 250) % 2 == 0;
-            bool hotA = status.EventUrgent == 1;
-            bool hotB = status.EventUrgent == 2;
-            float opacity = Mathf.Min(.95f, status.Opacity / 100f + .4f);
-            _eventBg.color = status.EventPunishing
-                ? new Color(.40f, .02f, .09f, opacity)
-                : new Color(.08f, .025f, .08f, status.Opacity / 100f);
-
-            if (hasA) {
-                _evtATitle.text = status.EventATitle;
-                _evtAValue.text = status.EventAValue;
-                _evtAMeta.text = status.EventAMeta;
-                Color titleA = hotA ? (blinkOn ? Alert : new Color(1f, .62f, .68f, 1f)) : Pink;
-                _evtATitle.color = titleA;
-                _evtAMeta.color = titleA;
-                _evtAValue.color = hotA ? (blinkOn ? new Color(1f, .22f, .28f, 1f) : new Color(1f, .86f, .88f, 1f))
-                                        : (status.EventPunishing ? Alert : Color.white);
-                _evtAValue.fontSize = Mathf.Max(10, Mathf.RoundToInt((hotA ? 22 : 15) * scale));
-                _evtAMeta.fontSize = Mathf.Max(9, Mathf.RoundToInt((hotA ? 14 : 12) * scale));
+            float left = e.DurationMs > 0 ? e.Left(now) / (float)e.DurationMs : 0;
+            bool low = e.Cause == "can-stop" && left > 0;
+            if (hasA) UpdateCell(_a, e.ATitle, e.AValue, e.AMeta, low || e.Urgent ? Alert : Pink,
+                                 low ? left : e.ProgressA);
+            if (hasB) UpdateCell(_b, e.BTitle, e.BValue, e.BMeta, seconds > 0 ? Alert : Lilac,
+                                 seconds > 0 ? left : e.ProgressB);
+            if (seconds == 0) return;
+            _cause.text = e.Cause == "home" ? "回家 RP 未达标" : "失败惩罚";
+            if (seconds != _lastSecond) {
+                _seconds.text = seconds.ToString(CultureInfo.InvariantCulture);
+                float unitX = seconds < 10 ? .60f : seconds < 100 ? .68f : .76f;
+                Box(_unit.rectTransform, unitX, .245f, unitX + .1f, .49f);
+                _lastSecond = seconds;
             }
-            if (hasB) {
-                _evtBTitle.text = status.EventBTitle;
-                _evtBValue.text = status.EventBValue;
-                _evtBMeta.text = status.EventBMeta;
-                Color titleB = hotB ? (blinkOn ? Alert : new Color(1f, .62f, .68f, 1f)) : Lilac;
-                _evtBTitle.color = titleB;
-                _evtBMeta.color = titleB;
-                _evtBValue.color = hotB ? (blinkOn ? new Color(1f, .22f, .28f, 1f) : new Color(1f, .86f, .88f, 1f))
-                                        : (status.EventPunishing ? Alert : Color.white);
-                _evtBValue.fontSize = Mathf.Max(10, Mathf.RoundToInt((hotB ? 22 : 15) * scale));
-                _evtBMeta.fontSize = Mathf.Max(9, Mathf.RoundToInt((hotB ? 14 : 12) * scale));
-            }
+            _seconds.color = seconds <= 3 ? new Color(1f, .79f, .83f, 1f) : Color.white;
+            _timeFill.rectTransform.anchorMax = new Vector2(left, 1);
         }
 
-        // One box fills the strip when the other mode is switched off.
-        private static void PlaceEventBoxes(bool hasA, bool hasB)
+        private static void UpdateCell(EventCell cell, string title, string value, string meta,
+                                       Color accent, float progress)
         {
-            if (_evtCellA == null || _evtCellB == null || _evtDivider == null) return;
-            if (hasA && hasB) {
-                Set(_evtCellA.rectTransform, Vector2.zero, new Vector2(.5f, 1), new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
-                Set(_evtCellB.rectTransform, new Vector2(.5f, 0), Vector2.one, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
-            } else if (hasA) {
-                Set(_evtCellA.rectTransform, Vector2.zero, Vector2.one, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
-            } else if (hasB) {
-                Set(_evtCellB.rectTransform, Vector2.zero, Vector2.one, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
-            }
-            _evtDivider.gameObject.SetActive(hasA && hasB);
+            cell.Title.text = title;
+            cell.Value.text = value;
+            cell.Meta.text = meta;
+            cell.Rule.color = cell.Title.color = cell.Fill.color = accent;
+            cell.Fill.rectTransform.anchorMax = new Vector2(progress, 1);
         }
 
+        private static void SizeText(Text label, float size)
+        {
+            int px = Mathf.Max(9, Mathf.RoundToInt(size));
+            label.fontSize = px;
+            label.resizeTextMinSize = Mathf.Max(7, Mathf.RoundToInt(px * .65f));
+            label.resizeTextMaxSize = px;
+            label.resizeTextForBestFit = true;
+        }
+
+        private static void PlaceEventCell(EventCell cell, bool enabled, float x0, float x1, float scale)
+        {
+            cell.Root.gameObject.SetActive(enabled);
+            if (!enabled) return;
+            Set(cell.Root.rectTransform, new Vector2(x0, 0), new Vector2(x1, 1),
+                new Vector2(.5f, .5f), Vector2.zero, new Vector2(-10 * scale, -10 * scale));
+            SizeText(cell.Title, 13 * scale);
+            SizeText(cell.Value, 16 * scale);
+            SizeText(cell.Meta, 12 * scale);
+        }
         private static bool Has(HudStatus status, int flag) { return (status.Flags & flag) != 0; }
 
         private static void Layout(HudStatus status, float viewWidth, float viewHeight, bool hasA, bool hasB)
@@ -187,28 +172,32 @@ namespace ManakaDGLab.Telemetry
             left = Mathf.Clamp(left, 0, Mathf.Max(0, viewWidth - width));
             top = Mathf.Clamp(top, 0, Mathf.Max(0, viewHeight - height));
             Set(_background.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(left, -top), new Vector2(width, height));
-            _background.color = status.EventPunishing
-                ? new Color(.26f, .03f, .07f, Mathf.Min(0.9f, status.Opacity / 100f + .35f))
-                : new Color(.08f, .025f, .08f, status.Opacity / 100f);
-            if (_eventBg != null) {
-                float gap = 6f * scale;
-                float stripHeight = 68f * scale;
-                float stripTop = top + height + gap;
-                if (stripTop + stripHeight > viewHeight) {
-                    // No room below the panel: sit above it instead of off-screen.
-                    stripTop = top - gap - stripHeight;
-                }
-                stripTop = Mathf.Clamp(stripTop, 0, Mathf.Max(0, viewHeight - stripHeight));
-                Set(_eventBg.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1),
-                    new Vector2(left, -stripTop), new Vector2(width, stripHeight));
-                PlaceEventBoxes(hasA, hasB);
-                _evtATitle.fontSize = Mathf.Max(8, Mathf.RoundToInt(10 * scale));
-                _evtAValue.fontSize = Mathf.Max(10, Mathf.RoundToInt(15 * scale));
-                _evtAMeta.fontSize = Mathf.Max(9, Mathf.RoundToInt(12 * scale));
-                _evtBTitle.fontSize = _evtATitle.fontSize;
-                _evtBValue.fontSize = _evtAValue.fontSize;
-                _evtBMeta.fontSize = _evtAMeta.fontSize;
-            }
+            _background.color = new Color(.08f, .025f, .08f, status.Opacity / 100f);
+            _eventBg.color = _background.color;
+            // One narrow channel can still have two rules. Keep a readable minimum
+            // and align the event strip to the same screen edge as the waveforms.
+            float stripWidth = Mathf.Min(viewWidth - 24, Mathf.Max(width, (hasA && hasB ? 396 : 198) * scale));
+            float x = left;
+            if (status.Anchor == 3 || status.Anchor == 6) x += width - stripWidth;
+            if (status.Anchor == 2 || status.Anchor == 5) x += (width - stripWidth) / 2;
+            x = Mathf.Clamp(x, 0, Mathf.Max(0, viewWidth - stripWidth));
+            float stripHeight = 62 * scale, gap = 5 * scale;
+            float y = top + height + gap;
+            if (y + stripHeight > viewHeight) y = top - gap - stripHeight;
+            y = Mathf.Clamp(y, 0, Mathf.Max(0, viewHeight - stripHeight));
+            Set(_eventBg.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1),
+                new Vector2(x, -y), new Vector2(stripWidth, stripHeight));
+            PlaceEventCell(_a, hasA, 0, hasB ? .5f : 1f, scale);
+            PlaceEventCell(_b, hasB, hasA ? .5f : 0f, 1, scale);
+
+            // Anchor to the screen canvas, never to the draggable HUD panel.
+            float centerScale = Mathf.Clamp(scale, .85f, 1.25f);
+            Vector2 middle = new Vector2(.5f, .5f);
+            Set(_center.rectTransform, middle, middle, middle, Vector2.zero,
+                new Vector2(258 * centerScale, 146 * centerScale));
+            _cause.fontSize = Mathf.RoundToInt(16 * centerScale);
+            _seconds.fontSize = Mathf.RoundToInt(68 * centerScale);
+            _unit.fontSize = Mathf.RoundToInt(15 * centerScale);
             int index = 0;
             for (int i = 0; i < Cells.Length; i++) {
                 Cell cell = Cells[i];
@@ -241,10 +230,8 @@ namespace ManakaDGLab.Telemetry
                 scaler.matchWidthOrHeight = .5f;
                 _background = Image("Panel", _root.transform, Color.clear);
                 _panel = _background.gameObject;
-                Image top = Image("RoseRule", _panel.transform, new Color(1, .25f, .6f, .6f));
-                Set(top.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(.5f, 1), Vector2.zero, new Vector2(0, 1));
-                Image bottom = Image("SilverRule", _panel.transform, new Color(.85f, .7f, .9f, .24f));
-                Set(bottom.rectTransform, Vector2.zero, new Vector2(1, 0), new Vector2(.5f, 0), Vector2.zero, new Vector2(0, 1));
+                Edge(_panel.transform, true, new Color(1, .25f, .6f, .6f));
+                Edge(_panel.transform, false, new Color(.85f, .7f, .9f, .24f));
                 Font font = CreateHudFont();
                 for (int i = 0; i < Cells.Length; i++) {
                     Cell cell = new Cell(); Cells[i] = cell;
@@ -273,29 +260,85 @@ namespace ManakaDGLab.Telemetry
                         Set(cell.Bars[j].rectTransform, new Vector2(.53f + j * .08f, .1f), new Vector2(.58f + j * .08f, .25f + j * .07f), new Vector2(.5f, 0), Vector2.zero, Vector2.zero);
                     }
                 }
-                _eventBg = Image("EventStrip", _root.transform, new Color(.08f, .025f, .08f, .35f));
-                // Two independent boxes: 不刷RP就会死 on the left, 失败惩罚 on the
-                // right. The divider is the visible split.
-                _evtCellA = Image("EvtBoxA", _eventBg.transform, new Color(1f, .27f, .65f, .10f));
-                _evtCellB = Image("EvtBoxB", _eventBg.transform, new Color(.79f, .66f, 1f, .10f));
-                _evtDivider = Image("EvtDivider", _eventBg.transform, new Color(1f, .6f, .8f, .28f));
-                Set(_evtDivider.rectTransform, new Vector2(.5f, .1f), new Vector2(.5f, .9f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(1, 0));
-                _evtATitle = Text("EvtATitle", _evtCellA.transform, "不刷RP就会死", font, 10, Pink);
-                Set(_evtATitle.rectTransform, new Vector2(.05f, .56f), new Vector2(.58f, 1), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
-                _evtAValue = Text("EvtAValue", _evtCellA.transform, "", font, 15, Color.white);
-                _evtAValue.alignment = TextAnchor.MiddleRight;
-                Set(_evtAValue.rectTransform, new Vector2(.56f, .50f), new Vector2(.96f, 1), new Vector2(1, .5f), Vector2.zero, Vector2.zero);
-                _evtAMeta = Text("EvtAMeta", _evtCellA.transform, "", font, 8, Pink);
-                Set(_evtAMeta.rectTransform, new Vector2(.05f, 0), new Vector2(.96f, .48f), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
-                _evtBTitle = Text("EvtBTitle", _evtCellB.transform, "失败惩罚", font, 10, Lilac);
-                Set(_evtBTitle.rectTransform, new Vector2(.05f, .56f), new Vector2(.58f, 1), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
-                _evtBValue = Text("EvtBValue", _evtCellB.transform, "", font, 15, Color.white);
-                _evtBValue.alignment = TextAnchor.MiddleRight;
-                Set(_evtBValue.rectTransform, new Vector2(.56f, .50f), new Vector2(.96f, 1), new Vector2(1, .5f), Vector2.zero, Vector2.zero);
-                _evtBMeta = Text("EvtBMeta", _evtCellB.transform, "", font, 8, Lilac);
-                Set(_evtBMeta.rectTransform, new Vector2(.05f, 0), new Vector2(.96f, .48f), new Vector2(0, .5f), Vector2.zero, Vector2.zero);
-                _layout = ""; _hasBoxA = _hasBoxB = false; _panel.SetActive(false);
+                _eventBg = Image("EventStrip", _root.transform, Color.clear);
+                Edge(_eventBg.transform, true, new Color(1, .25f, .6f, .6f));
+                Edge(_eventBg.transform, false, new Color(.85f, .7f, .9f, .24f));
+                _a = MakeEventCell("Rate", font, Pink);
+                _b = MakeEventCell("Failure", font, Lilac);
+                CreateCountdown(font);
+                _layout = "";
+                _panel.SetActive(false);
+                _eventBg.gameObject.SetActive(false);
+                _center.gameObject.SetActive(false);
             } catch (Exception error) { Plugin.PluginLog.LogError("Custom HUD: " + error.Message); Destroy(); }
+        }
+
+        private static void Edge(Transform parent, bool top, Color color)
+        {
+            float y = top ? 1 : 0;
+            Image rule = Image(top ? "TopRule" : "BottomRule", parent, color);
+            Set(rule.rectTransform, new Vector2(0, y), new Vector2(1, y),
+                new Vector2(.5f, y), Vector2.zero, new Vector2(0, 1));
+        }
+
+        private static void Box(RectTransform rect, float left, float bottom, float right, float top)
+        {
+            Set(rect, new Vector2(left, bottom), new Vector2(right, top),
+                new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
+        }
+
+        private static Image Meter(Transform parent, float left, float right, float y, float thickness, Color color)
+        {
+            var rail = Image("Rail", parent, new Color(color.r, color.g, color.b, .19f));
+            Box(rail.rectTransform, left, y, right, y + thickness);
+            var fill = Image("Fill", rail.transform, color);
+            Box(fill.rectTransform, 0, 0, 0, 1);
+            return fill;
+        }
+
+        private static EventCell MakeEventCell(string name, Font font, Color accent)
+        {
+            var cell = new EventCell();
+            cell.Root = Image(name, _eventBg.transform, Color.clear);
+            Transform parent = cell.Root.transform;
+            cell.Rule = Image("ChannelRule", parent, accent);
+            Set(cell.Rule.rectTransform, Vector2.zero, new Vector2(0, 1), new Vector2(0, .5f),
+                Vector2.zero, new Vector2(2, 0));
+            cell.Title = Text("Title", parent, "", font, 13, accent);
+            cell.Value = Text("Value", parent, "", font, 16, Color.white);
+            cell.Value.alignment = TextAnchor.MiddleRight;
+            cell.Meta = Text("Details", parent, "", font, 12, new Color(.94f, .88f, .98f, .97f));
+            cell.Meta.fontStyle = FontStyle.Normal;
+            Box(cell.Title.rectTransform, .045f, .54f, .54f, 1);
+            Box(cell.Value.rectTransform, .54f, .54f, .96f, 1);
+            Box(cell.Meta.rectTransform, .045f, .13f, .96f, .54f);
+            cell.Fill = Meter(parent, .045f, .96f, .035f, .052f, accent);
+            return cell;
+        }
+
+        private static void CreateCountdown(Font font)
+        {
+            _center = Image("FailureCountdown", _root.transform, new Color(.075f, .027f, .092f, .91f));
+            Transform parent = _center.transform;
+            Edge(parent, true, Alert);
+            Edge(parent, false, new Color(1, .27f, .65f, .45f));
+            _cause = Text("Cause", parent, "", font, 16, new Color(1f, .58f, .68f, 1));
+            _cause.alignment = TextAnchor.MiddleCenter;
+            Box(_cause.rectTransform, .21f, .735f, .79f, .965f);
+            _seconds = Text("Seconds", parent, "", font, 68, Color.white);
+            _seconds.alignment = TextAnchor.MiddleCenter;
+            _seconds.verticalOverflow = VerticalWrapMode.Overflow;
+            Box(_seconds.rectTransform, .17f, .15f, .83f, .85f);
+            _unit = Text("Unit", parent, "秒", font, 15, Lilac);
+            _unit.alignment = TextAnchor.MiddleCenter;
+            _timeFill = Meter(parent, .08f, .92f, .093f, .032f, Alert);
+            // Static waveform accents. Only the timer and its meter change.
+            float[] heights = { .025f, .065f, .14f, .09f, .04f, .02f };
+            for (int i = 0; i < heights.Length; ++i) {
+                float x = .085f + i * .021f, h = heights[i] * .5f;
+                Box(Image("PulseL", parent, Pink).rectTransform, x, .85f-h, x+.01f, .85f+h);
+                Box(Image("PulseR", parent, Pink).rectTransform, .99f-x, .85f-h, 1-x, .85f+h);
+            }
         }
 
         private static Font CreateHudFont()
@@ -339,9 +382,11 @@ namespace ManakaDGLab.Telemetry
         internal static void Destroy() {
             if (_root != null) UnityEngine.Object.Destroy(_root);
             _root = _panel = null; _eventBg = null;
-            _evtCellA = _evtCellB = _evtDivider = null;
-            _evtATitle = _evtAValue = _evtAMeta = _evtBTitle = _evtBValue = _evtBMeta = null;
-            _layout = ""; _wasVisible = false; _hasBoxA = _hasBoxB = false;
+            _a = _b = null;
+            _center = _timeFill = null;
+            _cause = _seconds = _unit = null;
+            _lastSecond = 0;
+            _layout = ""; _wasVisible = false;
         }
     }
 }

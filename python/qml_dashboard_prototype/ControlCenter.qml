@@ -962,8 +962,6 @@ ApplicationWindow {
                     // Independent Opossum workbench ---------------------------
                     OvcWorkbench { theme: root; onConnectionSettingsRequested: root.pageIndex = 1 }
 
-                    // Event punishments ---------------------------------------
-
                     // Progress / save editor ----------------------------------
                     Item {
                         id: progressPage

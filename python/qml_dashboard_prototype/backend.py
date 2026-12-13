@@ -31,9 +31,8 @@ from manaka_pulse_routing import sanitize_sources, route_frame, heart_rate_bands
 from manaka_devices import audit as device_audit
 from manaka_devices.hud_settings import build_packet as build_hud_channels
 from manaka_dropin_importer import DropInModImporter
-from manaka_events import (DEFAULTS as EVENT_DEFAULTS, EventEngine, EventState,
-                           event_hud_packet, is_home_stage,
-                           sanitize as sanitize_events)
+from manaka_event_hud import build_packet as event_hud_packet
+from manaka_events import EventEngine, EventState, is_home_stage, sanitize as sanitize_events
 from manaka_9527_importer import Pack9527Error, Pack9527Importer
 from manaka_mod_manager import ManakaModManager, ModManagerError
 from manaka_trigger_engine import ManakaTriggerEngine, RollingPeakLimiter, TriggerFrame, clamp
@@ -1514,11 +1513,14 @@ class ControlCenterBackend(BooDeviceBackend):
             "rp": round(float(self.current_rp_value), 2),
             "rpStall": round(float(state.rp_stall), 1),
             "failures": int(state.failures),
+            "returns": int(state.returns),
+            "groupEarned": round(state.group_earned + (state.outside_earned if state.outside else 0), 3),
+            "settledRp": state.settled_rp,
             "atHome": bool(state.at_home),
             "outside": bool(state.outside),
             "outsideEarned": round(float(state.outside_earned), 1),
             "lastTripEarned": round(float(state.last_trip_earned), 1),
-            "targetRp": round(float(state.target_rp), 1),
+            "targetRp": settings["target_rp"],
             "homeFailed": bool(state.home_rp_failed),
             "canStop": bool(settings["can_stop"]),
             "failure": bool(settings["failure"]),
@@ -1530,6 +1532,7 @@ class ControlCenterBackend(BooDeviceBackend):
         clean = sanitize_events(values)
         self.event_settings_value = clean
         self.events.configure(clean)
+        self.event_state = self.events.state
         update_config({"events": clean})
         self.eventsChanged.emit()
         self.configChanged.emit()
@@ -3312,6 +3315,13 @@ class ControlCenterBackend(BooDeviceBackend):
             output_changed = True
         elif self.last_receive and time.monotonic() - self.last_receive >= STALE_SECONDS and not self.stale_reported:
             self.stale_reported = True
+            # Scene loads can stall the game thread. Cancel output immediately,
+            # then check continuity once the next datagram arrives.
+            self.events.suspend()
+            self.event_state = self.events.state
+            self.event_output_active = False
+            self.ovc_punish_level = ""
+            self.eventsChanged.emit()
             self.telemetry_status_value = "等待游戏数据"
             self._enter_safety_idle("telemetry-stale")
             self._show_frame(self.engine.force_safe_cut("telemetry-stale"))
@@ -3418,7 +3428,11 @@ class ControlCenterBackend(BooDeviceBackend):
         visible = bool(self.game_hud_enabled_value and fresh and enabled and settings["hud"])
         if not visible and not self.event_hud_visible:
             return
-        packet = event_hud_packet(self.hud_sequence, settings, self.event_state, visible)
+        packet = event_hud_packet(
+            self.hud_sequence, settings, self.event_state, visible,
+            protocol=self.last_packet.get("eventHudProtocol", 1),
+            active=self.event_output_active and not self.safety_wait_reason,
+        )
         try:
             self.hud_socket.sendto(packet.encode("utf-8"), (UDP_HOST, HUD_PORT))
             self.event_hud_visible = visible
@@ -3477,6 +3491,16 @@ class ControlCenterBackend(BooDeviceBackend):
                                 queued_messages=self.messages.qsize())
         hud_version_changed = not self.last_packet or self.last_packet.get("hudProtocol") != packet.get("hudProtocol")
         game_ms = int(packet.get("monotonicMs", 0) or 0)
+        if self.stale_reported or (self.last_receive and received_at - self.last_receive >= STALE_SECONDS):
+            seq, prev = packet.get("sequence"), self.last_packet.get("sequence")
+            continuous = (type(seq) is int and type(prev) is int and seq == prev + 1
+                          and self.last_game_ms is not None and 0 < game_ms - self.last_game_ms <= 5000
+                          and packet.get("currentSaveSlot") == self.last_packet.get("currentSaveSlot"))
+            if continuous:
+                self.events.suspend()
+            else:
+                self.events.reset()
+            self.event_state = self.events.state
         dt = 0.1 if self.last_game_ms is None else max(0.0, min(0.5, (game_ms - self.last_game_ms) / 1000.0))
         self.last_game_ms = game_ms
         self.last_receive = received_at
@@ -3547,8 +3571,11 @@ class ControlCenterBackend(BooDeviceBackend):
         now = time.monotonic()
         stage = str(packet.get("stage", "") or "").strip()
         at_home = is_home_stage(stage)
-        active = not frame.safe_cut and self.telemetryOnline and not at_home
-        previous = self.event_state
+        playable = not frame.safe_cut and self.telemetryOnline
+        active = playable and not at_home
+        # tick mutates the same EventState instance, so snapshot the edges first.
+        was_punishing = self.event_state.punishing
+        previous_failures = self.event_state.failures
         # Differentiate the game's monotonic "earned this session" counter; the
         # save snapshot (currentRp) does not move while playing, and the game's
         # own per-second field is itself a running total on this build.
@@ -3562,9 +3589,9 @@ class ControlCenterBackend(BooDeviceBackend):
         # The one punishment allowed inside the private home is the failed
         # home-return quota; everything else is silenced there.
         home_shock = bool(state.punishing and state.reason == "home")
-        self.event_output_active = bool(active or home_shock)
-        if state.failures > previous.failures:
-            reason = "回家 RP 未达标" if state.home_rp_failed else "游戏失败或 NPC 警觉度满"
+        self.event_output_active = bool(playable and (not at_home or home_shock))
+        if state.failures > previous_failures:
+            reason = "游戏失败或 NPC 警觉度满"
             self._log(f"失败计数：{state.failures}/{settings['failure_count']}（{reason}）")
         if settings["can_stop"] and not at_home and now - self._rp_debug_at >= 1.0:
             # Kept as an audit trail: proves whether the game really moves RP.
@@ -3577,14 +3604,14 @@ class ControlCenterBackend(BooDeviceBackend):
             str(settings["ovc_level"])
             if state.punishing and settings["ovc"] and self.event_output_active else ""
         )
-        if state.punishing and not previous.punishing:
+        if state.punishing and not was_punishing:
             label = {"can-stop": "不刷 RP 就会死", "home": "回家 RP 未达标"}.get(state.reason, "失败惩罚")
             seconds = int(settings["punish_seconds"])
             self._log(f"事件触发：{label}，惩罚 {seconds} 秒")
             self._toast("进入惩罚时间", f"{label} · {seconds} 秒")
-        elif previous.punishing and not state.punishing:
+        elif was_punishing and not state.punishing:
             self._log("惩罚结束，恢复常规输出")
-        if state.punishing != previous.punishing or now - self._event_emit_at >= 0.1:
+        if state.punishing != was_punishing or now - self._event_emit_at >= 0.1:
             self._event_emit_at = now
             self.eventsChanged.emit()
 
@@ -3647,7 +3674,8 @@ class ControlCenterBackend(BooDeviceBackend):
             # Do not count theoretical values while the device is disconnected
             # or manual output pause is active; the limiter follows real output.
             self.peak_limiter.reset()
-        punishment = self._event_punishment()
+        # A safety cut can also originate outside tick (e.g. stale telemetry).
+        punishment = None if frame.safe_cut else self._event_punishment()
         if punishment is not None:
             punished_wave, punished_strength = punishment
             if punished_wave is not None:

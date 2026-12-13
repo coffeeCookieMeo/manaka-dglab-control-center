@@ -74,6 +74,48 @@ class DeviceStandbyTests(unittest.TestCase):
         self.b.toggleOutput()
         self.b.toggleOvcOutput()
 
+    def test_home_quota_cannot_override_pause_or_menu_cut(self):
+        self.b.saveEventSettings({"failure": True, "failure_count": 1, "target_rp": 100, "strength": 9})
+        self.enable_both()
+        self.receive_packet(stage="Apart", earnRp=0)
+        self.receive_packet(stage="Residence", earnRp=10)
+        self.receive_packet(stage="Apart", earnRp=10)
+        self.assertEqual(self.b.event_state.reason, "home")
+        self.assertEqual((self.b.current_output_a, self.b.current_output_b), (9, 9))
+        for pause in ({"paused": True}, {"systemMenuOpen": True}, {"timeScale": 0}):
+            self.receive_packet(stage="Apart", earnRp=10, **pause)
+            self.assertFalse(self.b.event_output_active)
+            self.assertFalse(self.b.ovc_punish_level)
+            self.assertEqual((self.b.current_output_a, self.b.current_output_b), (0, 0))
+
+    def test_stale_trip_does_not_punish_on_reconnect_at_home(self):
+        self.b.saveEventSettings({"failure": True, "failure_count": 1, "target_rp": 100})
+        self.enable_both()
+        self.receive_packet(stage="Apart", earnRp=0)
+        self.receive_packet(stage="Residence", earnRp=10)
+        self.assertTrue(self.b.event_state.outside)
+        self.clock += 1
+        with patch.object(self.b, "_poll_game_process"):
+            self.b._poll()
+        self.receive_packet(stage="Apart", earnRp=10)
+        self.assertFalse(self.b.event_state.punishing)
+        self.assertFalse(self.b.event_state.home_rp_failed)
+
+    def test_contiguous_scene_load_preserves_trip_but_not_old_output(self):
+        self.b.saveEventSettings({"failure": True, "failure_count": 1, "target_rp": 100})
+        self.enable_both()
+        self.receive_packet(stage="Apart", earnRp=0, sequence=94, monotonicMs=10000)
+        self.clock += .8
+        with patch.object(self.b, "_poll_game_process"):
+            self.b._poll()
+        self.assertFalse(self.b.event_output_active)
+        self.receive_packet(stage="None", earnRp=0, sequence=95, monotonicMs=10900)
+        self.receive_packet(stage="Residence", earnRp=5, sequence=96, monotonicMs=11000)
+        self.clock += .8
+        self.receive_packet(stage="Apart", earnRp=5, sequence=97, monotonicMs=11900)
+        self.assertEqual(self.b.event_state.reason, "home")
+        self.assertEqual(self.b.event_state.last_trip_earned, 5)
+
     def test_enable_before_game_persists_standby_without_arming_any_transport(self):
         self.enable_both()
         self.assertTrue(self.b.auto_output_enabled and self.b.ovc_enabled)

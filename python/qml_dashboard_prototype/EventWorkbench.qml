@@ -6,7 +6,6 @@ Item {
     id: page
     objectName: "eventPage"
     required property var theme
-    readonly property var t: theme
     property var draft: ({})
     property string savedSnapshot: ""
     property string feedback: ""
@@ -21,19 +20,18 @@ Item {
     readonly property real stall: state.rpStall !== undefined ? state.rpStall : 0
     readonly property real stallTarget: draft.rp_seconds !== undefined ? draft.rp_seconds : 0
     readonly property real toTrigger: Math.max(0, stallTarget - stall)
-    // Only 不刷RP就会死 owns a countdown; 失败惩罚 has none, per the rule set.
     readonly property bool rpPunishing: punishing && state.reason === "can-stop"
     readonly property bool urgent: rpPunishing
                                     ? (remain > 0 && remain <= 10)
                                     : (!punishing && !atHome && stall > 0 && toTrigger <= 10)
     readonly property int failures: state.failures !== undefined ? state.failures : 0
-    readonly property real outsideEarned: state.outsideEarned !== undefined ? state.outsideEarned : 0
-    readonly property real lastTripEarned: state.lastTripEarned !== undefined ? state.lastTripEarned : 0
+    readonly property real groupEarned: state.groupEarned || 0
+    readonly property int returns: state.returns || 0
+    readonly property bool settled: state.settledRp !== undefined && state.settledRp !== null
     readonly property real targetRp: state.targetRp !== undefined ? state.targetRp : (draft.target_rp !== undefined ? draft.target_rp : 100)
     // The home-return quota is configurable from 100 to 5000 RP.
     readonly property int targetSetting: Math.min(5000, Math.max(100,
         Math.round((draft.target_rp !== undefined ? draft.target_rp : 100) / 10) * 10))
-    readonly property bool outside: state.outside === true
     readonly property int cols: content.width < 980 ? 1 : 2
     readonly property real colWidth: cols === 1 ? content.width : (content.width - 15) / 2
 
@@ -69,8 +67,8 @@ Item {
         Layout.maximumWidth: page.colWidth
         Layout.minimumWidth: 0
         radius: 18
-        color: page.t.panel
-        border.color: page.t.border
+        color: page.theme.panel
+        border.color: page.theme.border
         implicitHeight: inner.implicitHeight + 44
         ColumnLayout {
             id: inner
@@ -81,13 +79,13 @@ Item {
     }
 
     component Label: Text {
-        color: page.t.fg
+        color: page.theme.fg
         font.family: "Microsoft YaHei UI"
         font.pixelSize: 12
     }
 
     component Hint: Text {
-        color: page.t.muted
+        color: page.theme.muted
         font.family: "Microsoft YaHei UI"
         font.pixelSize: 10
         wrapMode: Text.WordWrap
@@ -104,7 +102,7 @@ Item {
             // Always on keeps availableWidth constant; otherwise the wrapped
             // text height feeds back into the scrollbar and loops the layout.
             policy: ScrollBar.AlwaysOn
-            contentItem: Rectangle { implicitWidth: 5; radius: 3; color: page.t.muted }
+            contentItem: Rectangle { implicitWidth: 5; radius: 3; color: page.theme.muted }
             background: Rectangle { color: "transparent" }
         }
 
@@ -118,21 +116,21 @@ Item {
                 Layout.preferredWidth: content.width
                 Text {
                     text: page.tr("惩罚规则", "Punishment rules")
-                    color: page.t.fg; font.family: "Microsoft YaHei UI"; font.pixelSize: 16; font.weight: Font.DemiBold
+                    color: page.theme.fg; font.family: "Microsoft YaHei UI"; font.pixelSize: 16; font.weight: Font.DemiBold
                 }
                 Item { Layout.fillWidth: true }
                 Text {
                     text: page.tr("当前场景 ", "Stage ") + backend.stage
-                    color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 10
+                    color: page.theme.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 10
                     visible: backend.stage !== "—"
                 }
                 Rectangle {
                     radius: 12; implicitHeight: 28; implicitWidth: banner.implicitWidth + 22
-                    color: page.punishing ? Qt.rgba(page.t.red.r, page.t.red.g, page.t.red.b, 0.18) : Qt.rgba(page.t.green.r, page.t.green.g, page.t.green.b, 0.14)
-                    border.color: page.punishing ? Qt.rgba(page.t.red.r, page.t.red.g, page.t.red.b, 0.5) : Qt.rgba(page.t.green.r, page.t.green.g, page.t.green.b, 0.35)
+                    color: page.punishing ? Qt.rgba(page.theme.red.r, page.theme.red.g, page.theme.red.b, 0.18) : Qt.rgba(page.theme.green.r, page.theme.green.g, page.theme.green.b, 0.14)
+                    border.color: page.punishing ? Qt.rgba(page.theme.red.r, page.theme.red.g, page.theme.red.b, 0.5) : Qt.rgba(page.theme.green.r, page.theme.green.g, page.theme.green.b, 0.35)
                     Text {
                         id: banner; anchors.centerIn: parent
-                        color: page.punishing ? page.t.red : page.t.green
+                        color: page.punishing ? page.theme.red : page.theme.green
                         font.family: "Microsoft YaHei UI"; font.pixelSize: 11; font.weight: Font.DemiBold
                         text: page.rpPunishing
                               ? page.tr("惩罚中 ", "Punishing ") + Math.ceil(page.remain) + "s"
@@ -151,7 +149,7 @@ Item {
 
                 // ---------------------------------------------------- 左：不刷RP就会死
                 Card {
-                    Label { text: page.tr("不刷 RP 就会死模式", "RP or Die mode"); font.pixelSize: 15; font.weight: Font.DemiBold; color: page.t.accent }
+                    Label { text: page.tr("不刷 RP 就会死模式", "RP or Die mode"); font.pixelSize: 15; font.weight: Font.DemiBold; color: page.theme.accent }
                     RowLayout {
                         Layout.fillWidth: true
                         Hint { Layout.fillWidth: true; text: page.tr("RP 获取速度长期低于阈值时触发惩罚。", "Fires when the RP gain rate stays below the threshold.") }
@@ -161,7 +159,7 @@ Item {
                         Layout.fillWidth: true
                         Label { text: page.tr("速度阈值", "Rate threshold") }
                         Item { Layout.fillWidth: true }
-                        Text { text: Number(page.draft.rp_rate !== undefined ? page.draft.rp_rate : 0).toFixed(2) + " RP/s"; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { text: Number(page.draft.rp_rate !== undefined ? page.draft.rp_rate : 0).toFixed(2) + " RP/s"; color: page.theme.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
                     }
                     Slider {
                         Layout.fillWidth: true; from: 0; to: 10; stepSize: 0.1
@@ -173,7 +171,7 @@ Item {
                         Layout.fillWidth: true
                         Label { text: page.tr("累计低速时长", "Stall duration") }
                         Item { Layout.fillWidth: true }
-                        Text { text: (page.draft.rp_seconds !== undefined ? page.draft.rp_seconds : 0) + " s"; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { text: (page.draft.rp_seconds !== undefined ? page.draft.rp_seconds : 0) + " s"; color: page.theme.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
                     }
                     Slider {
                         Layout.fillWidth: true; from: 1; to: 120; stepSize: 1
@@ -183,7 +181,7 @@ Item {
                     }
                     Rectangle {
                         Layout.fillWidth: true; implicitHeight: statsA.implicitHeight + 20; radius: 12
-                        color: page.t.panel2; border.color: page.t.border
+                        color: page.theme.panel2; border.color: page.theme.border
                         GridLayout {
                             id: statsA
                             anchors.fill: parent; anchors.margins: 10
@@ -191,16 +189,16 @@ Item {
                             columnSpacing: 12; rowSpacing: 8
                             Column {
                                 Layout.fillWidth: true; spacing: 2
-                                Text { text: page.tr("当前速率", "Current rate"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
-                                Text { text: (page.rate < 0 ? "--" : page.rate.toFixed(2)) + " RP/s"; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Bold }
+                                Text { text: page.tr("当前速率", "Current rate"); color: page.theme.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                                Text { text: (page.rate < 0 ? "--" : page.rate.toFixed(2)) + " RP/s"; color: page.theme.amber; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Bold }
                             }
                             Column {
                                 Layout.fillWidth: true; spacing: 2
-                                Text { text: page.tr("已停滞 / 目标", "Stalled / target"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                                Text { text: page.tr("已停滞 / 目标", "Stalled / target"); color: page.theme.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
                                 Text {
                                     text: page.atHome ? page.tr("在自宅 · 不计时", "At home · paused")
                                                       : page.stall.toFixed(1) + " s / " + page.stallTarget + " s"
-                                    color: page.atHome ? page.t.muted : page.t.fg
+                                    color: page.atHome ? page.theme.muted : page.theme.fg
                                     font.family: page.atHome ? "Microsoft YaHei UI" : "Segoe UI"
                                     font.pixelSize: page.atHome ? 13 : 17
                                     font.weight: Font.DemiBold
@@ -209,10 +207,10 @@ Item {
                             Column {
                                 Layout.fillWidth: true; spacing: 2
                                 visible: !page.atHome
-                                Text { text: page.rpPunishing ? page.tr("惩罚剩余", "Punishment left") : page.tr("距触发", "Until trigger"); color: page.urgent ? page.t.red : page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9; font.weight: page.urgent ? Font.DemiBold : Font.Normal }
+                                Text { text: page.rpPunishing ? page.tr("惩罚剩余", "Punishment left") : page.tr("距触发", "Until trigger"); color: page.urgent ? page.theme.red : page.theme.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9; font.weight: page.urgent ? Font.DemiBold : Font.Normal }
                                 Text {
                                     text: page.rpPunishing ? Math.ceil(page.remain) + " s" : page.toTrigger.toFixed(1) + " s"
-                                    color: page.urgent ? page.t.red : page.t.accent
+                                    color: page.urgent ? page.theme.red : page.theme.accent
                                     font.family: "Segoe UI"; font.weight: Font.Bold
                                     font.pixelSize: page.urgent ? 22 : 17
                                     SequentialAnimation on opacity {
@@ -229,15 +227,15 @@ Item {
 
                 // ---------------------------------------------------- 右：失败惩罚
                 Card {
-                    Label { text: page.tr("失败惩罚模式", "Failure punishment"); font.pixelSize: 15; font.weight: Font.DemiBold; color: page.t.violet }
+                    Label { text: page.tr("失败惩罚模式", "Failure punishment"); font.pixelSize: 15; font.weight: Font.DemiBold; color: page.theme.violet }
                     RowLayout {
                         Layout.fillWidth: true
-                        Hint { Layout.fillWidth: true; text: page.tr("游戏失败、NPC 警觉度满，或回家时 RP 没挣够，都记一次失败。", "Game over, a full NPC alert gauge, or a short home-return quota each count one failure.") }
+                        Hint { Layout.fillWidth: true; text: page.tr("游戏失败或 NPC 警觉度满记一次失败。失败与回家分别计数。", "Game over or full NPC alert counts as one failure. Returns are counted separately.") }
                         Switch { checked: page.draft.failure === true; onToggled: page.change("failure", checked) }
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        Hint { Layout.fillWidth: true; text: page.tr("回自宅时检查这一趟外出累计的 RP", "Check the RP earned during the trip when walking back home") }
+                        Hint { Layout.fillWidth: true; text: page.tr("每回家 " + page.draft.failure_count + " 次结算。累计 RP 必须超过 " + page.targetSetting + "，结算后重新累计。", "Every " + page.draft.failure_count + " returns, total RP must exceed " + page.targetSetting + ". The next group starts at zero.") }
                         Switch {
                             checked: page.draft.home_rp_check === true
                             enabled: page.draft.failure === true
@@ -246,9 +244,9 @@ Item {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: page.tr("回家目标 RP", "Home-return RP target") }
+                        Label { text: page.tr("每组累计 RP 阈值", "Group RP threshold") }
                         Item { Layout.fillWidth: true }
-                        Text { text: page.targetSetting + " RP"; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { text: page.targetSetting + " RP"; color: page.theme.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
                     }
                     Slider {
                         Layout.fillWidth: true; from: 100; to: 5000; stepSize: 10
@@ -258,9 +256,9 @@ Item {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: page.tr("失败次数阈值", "Failure threshold") }
+                        Label { text: page.tr("失败次数 / 每组回家次数", "Failures / returns per group") }
                         Item { Layout.fillWidth: true }
-                        Text { text: (page.draft.failure_count !== undefined ? page.draft.failure_count : 0) + " 次"; color: page.t.violet; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { text: (page.draft.failure_count !== undefined ? page.draft.failure_count : 0) + " 次"; color: page.theme.violet; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
                     }
                     Slider {
                         Layout.fillWidth: true; from: 1; to: 20; stepSize: 1
@@ -270,7 +268,7 @@ Item {
                     }
                     Rectangle {
                         Layout.fillWidth: true; implicitHeight: statsB.implicitHeight + 20; radius: 12
-                        color: page.t.panel2; border.color: page.t.border
+                        color: page.theme.panel2; border.color: page.theme.border
                         GridLayout {
                             id: statsB
                             anchors.fill: parent; anchors.margins: 10
@@ -278,26 +276,24 @@ Item {
                             columnSpacing: 12; rowSpacing: 8
                             Column {
                                 Layout.fillWidth: true; spacing: 2
-                                Text { text: page.tr("当前失败", "Failures now"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
-                                Text { text: page.failures + " / " + (page.draft.failure_count !== undefined ? page.draft.failure_count : 0); color: page.t.violet; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Bold }
+                                Text { text: page.tr("当前失败", "Failures now"); color: page.theme.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                                Text { text: page.failures + " / " + (page.draft.failure_count !== undefined ? page.draft.failure_count : 0); color: page.theme.violet; font.family: "Segoe UI"; font.pixelSize: 17; font.weight: Font.Bold }
                             }
                             Column {
                                 Layout.fillWidth: true; spacing: 2
-                                Text { text: page.tr("本次外出已获", "Earned this trip"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                                Text { text: page.tr("本组回家次数", "Returns in group"); color: page.theme.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
                                 Text {
-                                    text: page.atHome
-                                          ? (page.lastTripEarned > 0 ? page.lastTripEarned.toFixed(1) + " / " + Math.round(page.targetRp) + " RP" : page.tr("在自宅", "At home"))
-                                          : page.outsideEarned.toFixed(1) + " / " + Math.round(page.targetRp) + " RP"
-                                    color: page.atHome ? page.t.muted : page.t.accent
+                                    text: page.returns + " / " + page.draft.failure_count
+                                    color: page.atHome ? page.theme.muted : page.theme.accent
                                     font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.DemiBold
                                 }
                             }
                             Column {
                                 Layout.fillWidth: true; spacing: 2
-                                Text { text: page.tr("还差", "Remaining"); color: page.t.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
+                                Text { text: page.settled ? page.tr("上组结算", "Last group") : page.tr("本组累计", "Group RP"); color: page.theme.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
                                 Text {
-                                    text: Math.max(0, page.targetRp - (page.atHome ? page.lastTripEarned : page.outsideEarned)).toFixed(1) + " RP"
-                                    color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.DemiBold
+                                    text: (page.settled ? page.state.settledRp : page.groupEarned) + " / " + page.targetRp + " RP"
+                                    color: page.theme.amber; font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.DemiBold
                                 }
                             }
                         }
@@ -309,8 +305,8 @@ Item {
                     Layout.preferredWidth: content.width
                     Layout.maximumWidth: eventScroll.availableWidth
                     Layout.columnSpan: page.cols
-                    Label { text: page.tr("惩罚内容", "Punishment"); font.pixelSize: 15; font.weight: Font.DemiBold; color: page.t.cyan }
-                    Hint { text: page.tr("触发后强制使用下列波形 / 档位，直到倒计时结束。在自宅不会输出惩罚。", "While the countdown runs the output is forced to this waveform / level; nothing is output at home.") }
+                    Label { text: page.tr("惩罚内容", "Punishment"); font.pixelSize: 15; font.weight: Font.DemiBold; color: page.theme.cyan }
+                    Hint { text: page.tr("触发时使用下列波形和档位。在自宅仅结算累计 RP，暂停游戏时停止输出。", "Events use these settings. At home only the group RP check applies. Pausing the game stops output.") }
                     GridLayout {
                         Layout.fillWidth: true
                         columns: width < 520 ? 1 : 2
@@ -343,7 +339,7 @@ Item {
                         Layout.fillWidth: true
                         Label { text: page.tr("惩罚强度", "Punishment strength") }
                         Item { Layout.fillWidth: true }
-                        Text { text: (page.draft.strength !== undefined ? page.draft.strength : 0) + " / " + backend.hardCap; color: page.t.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { text: (page.draft.strength !== undefined ? page.draft.strength : 0) + " / " + backend.hardCap; color: page.theme.amber; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
                     }
                     Slider {
                         Layout.fillWidth: true; from: 0; to: 200; stepSize: 1
@@ -354,14 +350,14 @@ Item {
                         Layout.fillWidth: true
                         Label { text: page.tr("惩罚时长", "Punishment length") }
                         Item { Layout.fillWidth: true }
-                        Text { text: (page.draft.punish_seconds !== undefined ? page.draft.punish_seconds : 0) + " s"; color: page.t.cyan; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { text: (page.draft.punish_seconds !== undefined ? page.draft.punish_seconds : 0) + " s"; color: page.theme.cyan; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
                     }
                     Slider {
                         Layout.fillWidth: true; from: 1; to: 120; stepSize: 1
                         value: page.draft.punish_seconds !== undefined ? page.draft.punish_seconds : 1
                         onMoved: page.change("punish_seconds", Math.round(value))
                     }
-                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: page.t.border }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: page.theme.border }
                     RowLayout {
                         Layout.fillWidth: true
                         Hint { Layout.fillWidth: true; text: page.tr("在游戏 HUD 显示事件状态", "Show event state in the in-game HUD") }
@@ -370,24 +366,11 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         Hint { Layout.fillWidth: true; text: page.dirty ? page.tr("有未保存的修改", "Unsaved changes") : page.feedback }
-                        AppButtonLike { text: page.tr("清零计数", "Reset counters"); onClicked: backend.resetEventCounters() }
-                        AppButtonLike { text: page.tr("保存", "Save"); primary: true; onClicked: page.save() }
+                        WorkbenchButton { theme: page.theme; text: page.tr("清零计数", "Reset counters"); onClicked: backend.resetEventCounters() }
+                        WorkbenchButton { theme: page.theme; text: page.tr("保存", "Save"); highlighted: true; onClicked: page.save() }
                     }
                 }
             }
         }
-    }
-
-    component AppButtonLike: Rectangle {
-        property string text: ""
-        property bool primary: false
-        signal clicked()
-        implicitWidth: label.implicitWidth + 34
-        implicitHeight: 34
-        radius: 17
-        color: primary ? page.t.accent : page.t.panel2
-        border.color: primary ? "transparent" : page.t.border
-        Text { id: label; anchors.centerIn: parent; text: parent.text; color: parent.primary ? "#10151A" : page.t.fg; font.family: "Microsoft YaHei UI"; font.pixelSize: 11; font.weight: Font.DemiBold }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
     }
 }

@@ -80,20 +80,8 @@ namespace ManakaDGLab.Telemetry
         internal float[] Caps = new float[] { 30, 30, 30, 30, 9, 9 };
         internal float[] Pulses = new float[6];
         internal long ReceivedAt;
-        // Event strip (separate MANAKA_EVENT_V1 datagram on the same port).
-        internal bool EventVisible;
-        internal bool EventPunishing;
-        internal int EventSeconds;
-        internal string EventATitle = "";
-        internal string EventAValue = "";
-        internal string EventAMeta = "";
-        internal string EventBTitle = "";
-        internal string EventBValue = "";
-        internal string EventBMeta = "";
-        internal float EventNextSeconds = -1f;
-        internal int EventUrgent;
-        internal long EventReceivedAt;
-
+        // Replaced as a unit, so snapshots cannot mix two event datagrams.
+        internal EventHud Events = EventHud.Empty;
         internal HudStatus Copy()
         {
             return (HudStatus)MemberwiseClone();
@@ -168,7 +156,7 @@ namespace ManakaDGLab.Telemetry
 
                     HudStatus parsed;
                     string text = Encoding.UTF8.GetString(payload);
-                    if (text.StartsWith("MANAKA_EVENT_V1|", StringComparison.Ordinal))
+                    if (text.StartsWith("MANAKA_EVENT_V", StringComparison.Ordinal))
                     {
                         ApplyEventPacket(text);
                         continue;
@@ -179,18 +167,7 @@ namespace ManakaDGLab.Telemetry
                         {
                             if (_status != null)
                             {
-                                parsed.EventVisible = _status.EventVisible;
-                                parsed.EventPunishing = _status.EventPunishing;
-                                parsed.EventSeconds = _status.EventSeconds;
-                                parsed.EventATitle = _status.EventATitle;
-                                parsed.EventAValue = _status.EventAValue;
-                                parsed.EventAMeta = _status.EventAMeta;
-                                parsed.EventBTitle = _status.EventBTitle;
-                                parsed.EventBValue = _status.EventBValue;
-                                parsed.EventBMeta = _status.EventBMeta;
-                                parsed.EventNextSeconds = _status.EventNextSeconds;
-                                parsed.EventUrgent = _status.EventUrgent;
-                                parsed.EventReceivedAt = _status.EventReceivedAt;
+                                parsed.Events = _status.Events;
                             }
                             _status = parsed;
                         }
@@ -218,45 +195,19 @@ namespace ManakaDGLab.Telemetry
 
         private static void ApplyEventPacket(string value)
         {
-            string[] parts = (value ?? string.Empty).Split('|');
-            // MANAKA_EVENT_V1|seq|visible|punishing|seconds|aTitle|aValue|aMeta|
-            //                  bTitle|bValue|bMeta|nextSeconds|urgent|END
-            if (parts.Length < 13 || parts[parts.Length - 1] != "END") return;
-            int visible, punishing, seconds, urgent;
-            float nextSeconds;
-            if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out visible)
-                || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out punishing)
-                || !int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds)
-                || !float.TryParse(parts[11], NumberStyles.Float, CultureInfo.InvariantCulture, out nextSeconds)
-                || !int.TryParse(parts[12], NumberStyles.Integer, CultureInfo.InvariantCulture, out urgent))
-            {
-                return;
-            }
-            string aTitle = parts[5], aValue = parts[6], aMeta = parts[7];
-            string bTitle = parts[8], bValue = parts[9], bMeta = parts[10];
+            EventHud events = EventHud.Parse(value, Environment.TickCount64);
+            if (events == null) return;
             lock (Gate)
             {
                 if (_status == null) _status = new HudStatus();
-                _status.EventVisible = visible != 0;
-                _status.EventPunishing = punishing != 0;
-                _status.EventSeconds = seconds;
-                _status.EventATitle = aTitle;
-                _status.EventAValue = aValue;
-                _status.EventAMeta = aMeta;
-                _status.EventBTitle = bTitle;
-                _status.EventBValue = bValue;
-                _status.EventBMeta = bMeta;
-                _status.EventNextSeconds = nextSeconds;
-                _status.EventUrgent = urgent;
-                _status.EventReceivedAt = Environment.TickCount64;
-                if (!_loggedEventPacket && visible != 0)
+                _status.Events = events;
+                if (!_loggedEventPacket && events.Visible)
                 {
                     _loggedEventPacket = true;
-                    Plugin.PluginLog.LogInfo("First HUD event line: " + aTitle + " " + aValue + " | " + bTitle + " " + bValue);
+                    Plugin.PluginLog.LogInfo("First HUD event line: " + events.ATitle + " " + events.AValue + " | " + events.BTitle + " " + events.BValue);
                 }
             }
         }
-
         private static bool TryParse(string value, out HudStatus status)
         {
             status = null;
@@ -846,6 +797,7 @@ namespace ManakaDGLab.Telemetry
                 + "\"sequence\":" + sequence.ToString(CultureInfo.InvariantCulture) + ","
                 + "\"monotonicMs\":" + monotonicMilliseconds.ToString(CultureInfo.InvariantCulture) + ","
                 + "\"hudProtocol\":3,"
+                + "\"eventHudProtocol\":2,"
                 + "\"timeScale\":" + timeScale.ToString("0.000", CultureInfo.InvariantCulture) + ","
                 + "\"managedTimeScale\":" + managedTimeScale.ToString("0.000", CultureInfo.InvariantCulture) + ","
                 + "\"systemMenuOpen\":" + JsonBool(systemMenuOpen) + ","
