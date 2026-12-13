@@ -638,8 +638,9 @@ ApplicationWindow {
                                         AppButton { label: root.t("低 · 5–30"); onClicked: { personalPage.draftTrigger=90; personalPage.draftFull=160; personalPage.draftMin=5; personalPage.draftMax=30 } }
                                         AppButton { label: root.t("中 · 5–50"); fillColor: Qt.rgba(violet.r,violet.g,violet.b,darkMode?0.20:0.13); onClicked: { personalPage.draftTrigger=85; personalPage.draftFull=160; personalPage.draftMin=5; personalPage.draftMax=50 } }
                                         AppButton { label: root.t("高 · 10–90"); fillColor: Qt.rgba(red.r,red.g,red.b,darkMode?0.20:0.13); onClicked: { personalPage.draftTrigger=80; personalPage.draftFull=160; personalPage.draftMin=10; personalPage.draftMax=90 } }
+                                        AppButton { label: root.t("极限 · 30–200"); fillColor: Qt.rgba(red.r,red.g,red.b,darkMode?0.32:0.22); onClicked: { personalPage.draftTrigger=80; personalPage.draftFull=160; personalPage.draftMin=30; personalPage.draftMax=200; personalPage.draftCap=200 } }
                                     }
-                                    Text { text: root.t("预设只填写心率和日常输出范围，不会改变安全硬上限；点击底部“应用并保存”后生效。"); color: muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 10 }
+                                    Text { text: root.t("前三个预设只填写心率和日常输出范围；「极限」会同时把安全硬上限设为 200。点击底部“应用并保存”后生效。"); color: muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 10 }
                                     SectionTitle { title: root.t("心率触发范围"); detail: personalPage.draftTrigger + " – " + personalPage.draftFull + " BPM" }
                                     Text { text: root.t("左端开始输出，右端达到设定的日常最高强度。"); color: muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 11 }
                                     RangeSlider { Layout.fillWidth: true; from: 60; to: 160; stepSize: 1; first.value: personalPage.draftTrigger; second.value: personalPage.draftFull; first.onMoved: personalPage.draftTrigger = Math.round(first.value); second.onMoved: personalPage.draftFull = Math.round(second.value) }
@@ -647,11 +648,11 @@ ApplicationWindow {
                                     Rectangle { Layout.fillWidth: true; height: 1; color: border }
                                     SectionTitle { title: root.t("输出强度范围"); detail: personalPage.draftMin + " – " + personalPage.draftMax }
                                     Text { text: root.t("心率在触发区间升高时，强度会在此范围内平滑变化。"); color: muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 11 }
-                                    RangeSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; first.value: personalPage.draftMin; second.value: personalPage.draftMax; first.onMoved: personalPage.draftMin = Math.round(first.value); second.onMoved: personalPage.draftMax = Math.round(second.value) }
+                                    RangeSlider { Layout.fillWidth: true; from: 0; to: 200; stepSize: 1; first.value: personalPage.draftMin; second.value: personalPage.draftMax; first.onMoved: personalPage.draftMin = Math.round(first.value); second.onMoved: personalPage.draftMax = Math.round(second.value) }
                                     Rectangle { Layout.fillWidth: true; height: 1; color: border }
-                                    SectionTitle { title: root.t("安全硬上限"); detail: personalPage.draftCap + " / 100" }
+                                    SectionTitle { title: root.t("安全硬上限"); detail: personalPage.draftCap + " / 200" }
                                     Text { text: root.t("独立于上方预设；实际输出、Climax 和设备命令都不能突破此值。初始推荐 30。"); color: muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 11 }
-                                    Slider { Layout.fillWidth: true; from: 1; to: 100; stepSize: 1; value: personalPage.draftCap; onMoved: personalPage.draftCap = Math.round(value) }
+                                    Slider { Layout.fillWidth: true; from: 1; to: 200; stepSize: 1; value: personalPage.draftCap; onMoved: personalPage.draftCap = Math.round(value) }
                                     Item { Layout.fillHeight: true }
                                     RowLayout { Layout.fillWidth: true; Item { Layout.fillWidth: true } AppButton { label: root.t("恢复当前设置"); onClicked: { personalPage.draftTrigger=backend.triggerBpm; personalPage.draftFull=backend.fullBpm; personalPage.draftMin=backend.minStrength; personalPage.draftMax=backend.outputMax; personalPage.draftCap=backend.hardCap } } AppButton { label: root.t("应用并保存"); fillColor: green; labelColor: "#10151A"; onClicked: { if (personalPage.draftCap > 30 && personalPage.draftCap > backend.hardCap) capConfirm.open(); else backend.savePersonalSettings(personalPage.draftTrigger,personalPage.draftFull,personalPage.draftMin,personalPage.draftMax,personalPage.draftCap,false) } } }
                                 }

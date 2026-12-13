@@ -22,14 +22,16 @@ DEFAULT_PORT = 9999
 HEARTBEAT_SECONDS = 25.0
 WAVE_CHUNK_SECONDS = 0.10
 WAVE_CLEAR_SETTLE_SECONDS = 0.15
+# Third-party ceiling. Stock DG-LAB apps expose 0..100; this fork allows 200.
+MAX_STRENGTH = 200
 
 
-def clamp_strength(value: float, hard_cap: int = 100) -> int:
-    cap = max(0, min(100, int(hard_cap)))
+def clamp_strength(value: float, hard_cap: int = MAX_STRENGTH) -> int:
+    cap = max(0, min(MAX_STRENGTH, int(hard_cap)))
     return max(0, min(cap, int(round(float(value)))))
 
 
-def strength_message(channel: str, value: float, hard_cap: int = 100) -> str:
+def strength_message(channel: str, value: float, hard_cap: int = MAX_STRENGTH) -> str:
     code = "2" if str(channel).upper() == "B" else "1"
     return f"strength-{code}+2+{clamp_strength(value, hard_cap)}"
 
@@ -220,7 +222,7 @@ class DGLabBridge:
         if clean_b:
             pulse_message("B", clean_b[:100])
         if self._loop is not None and self._loop.is_running():
-            cap = max(0, min(100, int(hard_cap)))
+            cap = max(0, min(MAX_STRENGTH, int(hard_cap)))
             self._loop.call_soon_threadsafe(
                 self._set_desired_outputs_in_loop,
                 clamp_strength(strength_a, cap), clean_a, str(wave_key_a),

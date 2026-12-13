@@ -26,15 +26,17 @@ DEFAULT_PORT = 9999
 HEARTBEAT_SECONDS = 25.0
 WAVE_CHUNK_SECONDS = 0.8
 WAVE_CLEAR_SETTLE_SECONDS = 0.15
+# Third-party ceiling. Stock DG-LAB apps expose 0..100; this fork allows 200.
+MAX_STRENGTH = 200
 
 
-def clamp_strength(value: float, hard_cap: int = 100) -> int:
-    """Clamp a UI strength to the user's 0..100 safety range."""
-    cap = max(0, min(100, int(hard_cap)))
+def clamp_strength(value: float, hard_cap: int = MAX_STRENGTH) -> int:
+    """Clamp a UI strength to the user's 0..MAX_STRENGTH safety range."""
+    cap = max(0, min(MAX_STRENGTH, int(hard_cap)))
     return max(0, min(cap, int(round(float(value)))))
 
 
-def strength_message(channel: str, value: float, hard_cap: int = 100) -> str:
+def strength_message(channel: str, value: float, hard_cap: int = MAX_STRENGTH) -> str:
     channel_code = "2" if str(channel).upper() == "B" else "1"
     return f"strength-{channel_code}+2+{clamp_strength(value, hard_cap)}"
 
@@ -211,7 +213,7 @@ class DGLabBridge:
                 clamp_strength(strength, hard_cap),
                 clean_frames,
                 str(wave_key),
-                max(0, min(100, int(hard_cap))),
+                max(0, min(MAX_STRENGTH, int(hard_cap))),
             )
 
     def update_auto_outputs(
@@ -233,7 +235,7 @@ class DGLabBridge:
             pulse_message("B", clean_b[:100])
         loop = self._loop
         if loop is not None and loop.is_running():
-            safe_cap = max(0, min(100, int(hard_cap)))
+            safe_cap = max(0, min(MAX_STRENGTH, int(hard_cap)))
             loop.call_soon_threadsafe(
                 self._set_desired_outputs_in_loop,
                 clamp_strength(strength_a, safe_cap),

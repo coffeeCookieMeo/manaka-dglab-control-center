@@ -85,7 +85,7 @@ class CoyoteCapabilities(unittest.TestCase):
         raw = coyote()
         bridge = bridge_with_device(raw)
         for target, user, app, expected in ((55, 60, 40, 40), (55, 20, 40, 20),
-                                          (12, 20, 40, 12), (180, 200, 200, 100)):
+                                          (12, 20, 40, 12), (180, 200, 200, 180)):
             bridge._desired_strength["A"] = target
             bridge._hard_cap = user
             raw["slotState"]["channelA"]["intensityMax"] = app

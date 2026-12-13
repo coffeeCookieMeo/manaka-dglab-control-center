@@ -14,6 +14,10 @@ import time
 from dataclasses import dataclass
 
 
+# Third-party ceiling shared with the DG-LAB protocol layer. Stock apps stop at 100.
+MAX_STRENGTH = 200.0
+
+
 def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
@@ -50,7 +54,7 @@ class RollingPeakLimiter:
     ) -> tuple[float, float, float | None]:
         cutoff = int(now_ms) - self.window_ms
         self.history = [sample for sample in self.history if sample[0] >= cutoff]
-        hard_cap = clamp(float(hard_cap), 0.0, 100.0)
+        hard_cap = clamp(float(hard_cap), 0.0, MAX_STRENGTH)
         output_a = clamp(float(output_a), 0.0, hard_cap)
         output_b = clamp(float(output_b), 0.0, hard_cap)
         if peak_active:
@@ -86,7 +90,7 @@ class ManakaTriggerEngine:
         trigger_bpm: float = 90.0,
         full_bpm: float = 160.0,
     ) -> None:
-        self.hard_cap = clamp(max_strength, 1.0, 100.0)
+        self.hard_cap = clamp(max_strength, 1.0, MAX_STRENGTH)
         self.min_strength = 0.0
         self.output_max = self.hard_cap
         self.trigger_bpm = 90.0
@@ -116,7 +120,7 @@ class ManakaTriggerEngine:
 
     @max_strength.setter
     def max_strength(self, value: float) -> None:
-        self.hard_cap = clamp(float(value), 1.0, 100.0)
+        self.hard_cap = clamp(float(value), 1.0, MAX_STRENGTH)
         self.min_strength = min(self.min_strength, self.output_max)
 
     def configure(
@@ -128,8 +132,8 @@ class ManakaTriggerEngine:
         trigger_bpm: float,
         full_bpm: float,
     ) -> None:
-        hard_cap = clamp(float(hard_cap), 1.0, 100.0)
-        output_max = clamp(float(output_max), 0.0, 100.0)
+        hard_cap = clamp(float(hard_cap), 1.0, MAX_STRENGTH)
+        output_max = clamp(float(output_max), 0.0, MAX_STRENGTH)
         min_strength = clamp(float(min_strength), 0.0, output_max)
         trigger_bpm = clamp(float(trigger_bpm), 40.0, 159.0)
         full_bpm = clamp(float(full_bpm), trigger_bpm + 1.0, 160.0)
