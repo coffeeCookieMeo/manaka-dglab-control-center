@@ -1541,8 +1541,8 @@ class ControlCenterBackend(BooDeviceBackend):
             + ("开" if clean["can_stop"] else "关")
             + f"（<{clean['rp_rate']} RP/s 持续 {clean['rp_seconds']}s）"
             + "，失败惩罚 " + ("开" if clean["failure"] else "关")
-            + f"（>{clean['failure_count']} 次）"
-            + ("，回家目标 " + f"{clean['target_rp']} RP" if clean["home_rp_check"] else "")
+            + f"（达到 {clean['failure_count']} 次）"
+            + (f"，每回家 {clean['trip_count']} 次累计需超过 {clean['target_rp']} RP" if clean["home_rp_check"] else "")
             + f"，惩罚 {clean['punish_seconds']}s"
         )
         self._toast("事件设置已保存", "新的阈值立即生效")
@@ -3479,6 +3479,28 @@ class ControlCenterBackend(BooDeviceBackend):
             self.device_status_value = "蓝牙连接不可用" if self.socket_protocol == "ble" else "Socket 连接不可用"
             self._log(str(payload.get("detail", "未知 Socket 错误")))
 
+    def _sync_event_session(self, packet: dict, game_ms: int, received_at: float) -> None:
+        if not self.last_packet:
+            return
+        seq, prev = packet.get("sequence"), self.last_packet.get("sequence")
+        numbered = type(seq) is int and type(prev) is int
+        different_slot = packet.get("currentSaveSlot") != self.last_packet.get("currentSaveSlot")
+        restarted = ((numbered and seq < prev) or
+                     (self.last_game_ms is not None and game_ms < self.last_game_ms))
+        gap = self.stale_reported or (self.last_receive and received_at - self.last_receive >= STALE_SECONDS)
+        if not (different_slot or restarted or gap):
+            return
+        if (not different_slot and not restarted and numbered and seq == prev + 1
+                and self.last_game_ms is not None and 0 < game_ms - self.last_game_ms <= 5000):
+            self.events.suspend()
+        else:
+            # A held alert on the first frame of a new session is not a fresh edge.
+            self.events.reset(game_over=bool(packet.get("gameOver")),
+                              alert=float(packet.get("maxNpcAlert", 0.0) or 0.0))
+            self._log("事件会话已重置：" + ("存档切换" if different_slot else "遥测不连续"))
+        self.event_state = self.events.state
+        self._event_emit_at = 0.0
+
     def _on_telemetry(self, packet: dict) -> None:
         now = time.monotonic()
         arrival = packet.get("_received_monotonic", now)
@@ -3491,16 +3513,7 @@ class ControlCenterBackend(BooDeviceBackend):
                                 queued_messages=self.messages.qsize())
         hud_version_changed = not self.last_packet or self.last_packet.get("hudProtocol") != packet.get("hudProtocol")
         game_ms = int(packet.get("monotonicMs", 0) or 0)
-        if self.stale_reported or (self.last_receive and received_at - self.last_receive >= STALE_SECONDS):
-            seq, prev = packet.get("sequence"), self.last_packet.get("sequence")
-            continuous = (type(seq) is int and type(prev) is int and seq == prev + 1
-                          and self.last_game_ms is not None and 0 < game_ms - self.last_game_ms <= 5000
-                          and packet.get("currentSaveSlot") == self.last_packet.get("currentSaveSlot"))
-            if continuous:
-                self.events.suspend()
-            else:
-                self.events.reset()
-            self.event_state = self.events.state
+        self._sync_event_session(packet, game_ms, received_at)
         dt = 0.1 if self.last_game_ms is None else max(0.0, min(0.5, (game_ms - self.last_game_ms) / 1000.0))
         self.last_game_ms = game_ms
         self.last_receive = received_at
@@ -3604,14 +3617,17 @@ class ControlCenterBackend(BooDeviceBackend):
             str(settings["ovc_level"])
             if state.punishing and settings["ovc"] and self.event_output_active else ""
         )
-        if state.punishing and not was_punishing:
+        if state.merged_reason:
+            label = "回家 RP 未达标" if state.merged_reason == "home" else "失败惩罚"
+            self._log(f"事件合并：{label}，保留原结束时间")
+        elif state.punishing and not was_punishing:
             label = {"can-stop": "不刷 RP 就会死", "home": "回家 RP 未达标"}.get(state.reason, "失败惩罚")
             seconds = int(settings["punish_seconds"])
             self._log(f"事件触发：{label}，惩罚 {seconds} 秒")
             self._toast("进入惩罚时间", f"{label} · {seconds} 秒")
         elif was_punishing and not state.punishing:
             self._log("惩罚结束，恢复常规输出")
-        if state.punishing != was_punishing or now - self._event_emit_at >= 0.1:
+        if state.merged_reason or state.punishing != was_punishing or now - self._event_emit_at >= 0.1:
             self._event_emit_at = now
             self.eventsChanged.emit()
 

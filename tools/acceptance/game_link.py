@@ -9,7 +9,7 @@ import time
 HOST = "127.0.0.1"
 FIELDS = ("sequence", "monotonicMs", "stage", "paused", "systemMenuOpen", "timeScale",
           "managedTimeScale", "earnRp", "currentRp", "maxNpcAlert", "gameOver", "hudProtocol",
-          "eventHudProtocol")
+          "eventHudProtocol", "currentSaveSlot")
 
 
 def udp(port):

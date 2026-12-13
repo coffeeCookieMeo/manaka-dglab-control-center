@@ -65,6 +65,11 @@ def report(root):
         def last(name):
             return view(name)[-1]
 
+        def deadline(name):
+            a, b = spans[name]
+            row = next(x for x in reversed(events) if a + .15 <= x["at"] < b)
+            return row["at"] + int(row["hud"][14]) / 1000
+
         check("home_freeze", last("home")[6:8] == ["在自宅", "不计时"])
         check("outside_countdown", 2 < float(last("stall")[11]) < 5)
         check("pause_timer", abs(float(last("stall")[11])-float(last("pause")[11])) < .2)
@@ -73,8 +78,11 @@ def report(root):
         check("independent_labels", "惩罚中" not in last("low")[10]
               and "惩罚中" not in last("over")[7] and "惩罚中" in last("over")[10])
         check("resume_normal", last("resume")[3] == "0" and zero(*spans["resume"]))
-        check("alert_once", all(h[8] == "失败惩罚 1/2" for h in view("alert")) and last("clear")[8] == "失败惩罚 1/2")
-        check("game_over_threshold", last("over")[8] == "失败惩罚 0/2" and last("over")[3] == "1"
+        check("alert_once", all(h[8] == "失败惩罚 1/3" for h in view("alert"))
+              and last("alert_reset")[8] == "失败惩罚 1/3")
+        check("rapid_refill", last("refill")[8] == last("clear")[8] == "失败惩罚 2/3"
+              and last("refill")[3] == "0")
+        check("game_over_threshold", last("over")[8] == "失败惩罚 0/3" and last("over")[3] == "1"
               and output(*spans["over"]))
         check("first_no_event", last("first")[9] == "回家 1/2" and last("first")[3] == "0"
               and "10.0/100" in last("first")[10] and quiet(*spans["first"]))
@@ -96,6 +104,22 @@ def report(root):
             check("center_time", all(0 < int(h[14]) <= int(h[15]) == 3000
                   and int(h[4]) == (int(h[14])+999)//1000 for h in view("over") + view("short")))
         check("no_replay", last("fresh")[3] == "0" and quiet(*spans["fresh"]))
+        check("independent_thresholds", last("edge_two")[8:10] == ["失败惩罚 2/3", "回家 0/2"]
+              and last("edge_two")[3] == "0")
+        before, merged = last("low_again"), last("overlap")
+        check("merge_cause", before[13] == "can-stop" and merged[13] == "failure"
+              and merged[8] == "失败惩罚 0/3" and output(*spans["overlap"]))
+        until = deadline("low_again")
+        check("keep_deadline", 0 < int(merged[14]) < int(before[14]) < 3000
+              and abs(deadline("overlap") - until) < .15)
+        end = spans["expired"][1]
+        check("no_queued_event", last("expired")[3] == "0" and last("expired")[13] == "none"
+              and until + .4 < end and zero(until - .15, until + .3) and quiet(until + .3, end))
+        check("before_save_change", last("before_slot")[8:10] == ["失败惩罚 1/3", "回家 1/2"])
+        for phase in ("new_slot", "unseen_start", "restarted"):
+            check(phase, last(phase)[8:10] == ["失败惩罚 0/3", "回家 0/2"]
+                  and last(phase)[3] == "0" and quiet(*spans[phase]))
+        check("before_restart", last("restart_trip")[8] == "失败惩罚 1/3")
         for phase in ("lost", "hide"):
             a, b = spans[phase]
             check(phase + "_clear_once", sum(a <= x["at"] < b and x["hud"][2] == "0"

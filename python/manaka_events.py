@@ -10,7 +10,8 @@ DEFAULTS = {
     "rp_rate": 0.1,          # RP per second below this counts as stalled
     "rp_seconds": 10.0,      # stalled time before the punishment fires
     "failure": False,
-    "failure_count": 2,      # independent failure and complete-trip counters
+    "failure_count": 2,
+    "trip_count": 2,
     "home_rp_check": True,
     "target_rp": 100.0,      # total RP to exceed in a group of trips
     "punish_seconds": 10.0,
@@ -57,6 +58,13 @@ def sanitize(raw) -> dict:
         data["failure_count"] = int(_clamp(float(data["failure_count"]), 1.0, 99.0))
     except (TypeError, ValueError):
         data["failure_count"] = int(DEFAULTS["failure_count"])
+    # Older profiles used failure_count for both rules.
+    if isinstance(raw, dict) and "trip_count" not in raw:
+        data["trip_count"] = data["failure_count"]
+    try:
+        data["trip_count"] = int(_clamp(float(data["trip_count"]), 1.0, 99.0))
+    except (TypeError, ValueError):
+        data["trip_count"] = DEFAULTS["trip_count"]
     try:
         data["target_rp"] = int(round(_clamp(float(data["target_rp"]), 100.0, 5000.0)))
     except (TypeError, ValueError):
@@ -95,6 +103,7 @@ class EventState:
     punishing: bool = False
     remaining: float = 0.0
     reason: str = ""
+    merged_reason: str = ""
     rp_rate: float | None = None
     rp_stall: float = 0.0
     failures: int = 0
@@ -134,8 +143,24 @@ class EventEngine:
 
     def configure(self, raw) -> None:
         new = sanitize(raw)
-        if any(new[k] != self.settings[k] for k in ("failure", "failure_count", "home_rp_check", "target_rp")):
+        if new["failure"] != self.settings["failure"]:
             self.reset()
+        else:
+            failure_changed = new["failure_count"] != self.settings["failure_count"]
+            quota_changed = any(new[k] != self.settings[k] for k in ("trip_count", "home_rp_check", "target_rp"))
+            if failure_changed:
+                self._failures = self.state.failures = 0
+            if quota_changed:
+                self._returns = self.state.returns = 0
+                self._group_earned = self.state.group_earned = 0.0
+                self._settled_rp = self.state.settled_rp = None
+                self.state.home_rp_failed = False
+            if ((failure_changed and self.state.reason == "failure")
+                    or (quota_changed and self.state.reason == "home")
+                    or (not new["can_stop"] and self.state.reason == "can-stop")):
+                self._until = self.state.remaining = 0.0
+                self.state.reason = self.state.merged_reason = ""
+                self.state.punishing = False
         self.settings = new
 
     def suspend(self) -> None:
@@ -146,11 +171,11 @@ class EventEngine:
         self.state = EventState(failures=self._failures, returns=self._returns,
                                 group_earned=self._group_earned, settled_rp=self._settled_rp)
 
-    def reset(self) -> None:
+    def reset(self, *, game_over: bool = False, alert: float = 0.0) -> None:
         self.suspend()
         self._failures = 0
-        self._previous_game_over = False
-        self._alert_full = False
+        self._previous_game_over = game_over
+        self._alert_full = alert >= ALERT_FULL
         self._outside = False
         self._earn_baseline = None
         self._home_earned = None
@@ -176,7 +201,12 @@ class EventEngine:
         return max(0.0, (float(rp) - first_rp) / span)
 
     def _start(self, now: float, reason: str) -> None:
-        self._until = now + float(self.settings["punish_seconds"])
+        # A new threshold may replace the displayed cause, never extend or
+        # queue output. Repeated hits of the same kind are logged as well.
+        if now < self._until:
+            self.state.merged_reason = reason
+        else:
+            self._until = now + float(self.settings["punish_seconds"])
         self.state.reason = reason
         self.state.punishing = True
 
@@ -190,14 +220,9 @@ class EventEngine:
         at_home = is_home_stage(stage)
         trip_active = bool(active and not at_home)
 
-        # Inside the private home only the home-return punishment may run; every
-        # other punishment is dropped and the RP-or-die countdown is cleared.
-        if at_home and self._until > now and self.state.reason != "home":
-            self._until = 0.0
-            self.state.reason = ""
+        self.state.merged_reason = ""
 
         # Count complete home -> field -> home trips independently of failures.
-        threshold = int(settings["failure_count"])
         home_rp_failed = False
         if earn_rp is not None:
             earned = float(earn_rp)
@@ -229,7 +254,7 @@ class EventEngine:
                     self._returns += 1
                     # The wire has millipoint precision. Avoid drift at exact equality.
                     self._group_earned = round(self._group_earned + self._last_trip_earned, 3)
-                    if self._returns >= threshold:
+                    if self._returns >= settings["trip_count"]:
                         self._settled_rp = self._group_earned
                         home_rp_failed = self._settled_rp <= settings["target_rp"]
                         self._returns = 0
@@ -253,14 +278,13 @@ class EventEngine:
             self._failures += 1
 
         if home_rp_failed:
-            if now >= self._until:
-                self._start(now, "home")
-        elif counted and self._failures >= threshold:
-            # Reaching the threshold triggers the punishment and clears the
-            # counter, whether or not another punishment is still running.
+            self._start(now, "home")
+        elif at_home and self.state.reason != "home":
+            self._until = 0.0
+            self.state.reason = ""
+        elif counted and self._failures >= settings["failure_count"]:
             self._failures = 0
-            if now >= self._until:
-                self._start(now, "failure")
+            self._start(now, "failure")
 
         # --- 不刷RP就会死 ---------------------------------------------------
         rate = self._rate(now, rp)

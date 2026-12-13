@@ -5,6 +5,15 @@ from manaka_events import DEFAULTS, EventEngine, EventState, is_home_stage, sani
 
 
 class SanitizeTests(unittest.TestCase):
+    def test_old_profiles_keep_the_shared_threshold_until_edited(self):
+        legacy = sanitize({"failure_count": 7})
+        self.assertEqual(legacy["trip_count"], 7)
+        separate = sanitize({**legacy, "failure_count": 3})
+        self.assertEqual((separate["failure_count"], separate["trip_count"]), (3, 7))
+        self.assertEqual(sanitize({"trip_count": 120})["trip_count"], 99)
+        self.assertEqual(sanitize({"trip_count": 0})["trip_count"], 1)
+        self.assertEqual(sanitize({"trip_count": None})["trip_count"], DEFAULTS["trip_count"])
+
     def test_defaults_and_bounds(self):
         clean = sanitize({"rp_rate": -5, "rp_seconds": 0, "strength": 999, "ovc_level": "nope",
                           "failure_count": 0, "punish_seconds": 1000, "target_rp": -3})
@@ -156,7 +165,7 @@ class HomeTests(unittest.TestCase):
         self.assertGreater(state.rp_stall, 0.0)
 
     def test_single_trip_group_fires_on_the_way_back(self):
-        engine = self.engine(target_rp=100.0, failure_count=1)
+        engine = self.engine(target_rp=100.0, trip_count=1)
         now = 0.0
         # Leave home with 100 earned RP, only gain 4 while outside.
         earn = 100.0
@@ -177,7 +186,7 @@ class HomeTests(unittest.TestCase):
     def test_two_return_total_and_immediate_reset_at_settlement(self):
         for second, failed in ((20, True), (60, True), (60.001, False), (150, False)):
             with self.subTest(second=second):
-                engine = self.engine(failure_count=2, can_stop=False)
+                engine = self.engine(trip_count=2, can_stop=False)
                 for i, (stage, rp) in enumerate(((self.HOME, 0), (self.OUTSIDE, 40),
                                                  (self.HOME, 40), (self.HOME, 0),
                                                  (self.OUTSIDE, second), (self.HOME, second))):
@@ -257,6 +266,50 @@ class HomeTests(unittest.TestCase):
 
 
 class FailureTests(unittest.TestCase):
+    def test_overlap_changes_cause_without_extending_or_replaying(self):
+        engine = EventEngine({"failure": True, "failure_count": 1, "trip_count": 1,
+                              "can_stop": True, "rp_seconds": 1, "punish_seconds": 3})
+        engine.tick(0, 0, False, stage="Apart", earn_rp=0)
+        for t in (.5, 1):
+            engine.tick(t, 0, False, stage="Residence", earn_rp=0, rate_hint=0)
+        self.assertEqual(engine.state.reason, "can-stop")
+        for t, stage, alert, cause in ((1.5, "Residence", 1, "failure"),
+                                       (2, "Residence", 0, ""),
+                                       (2.5, "Residence", 1, "failure"),
+                                       (3, "Apart", 0, "home")):
+            s = engine.tick(t, 0, False, stage=stage, earn_rp=0, alert=alert)
+            self.assertEqual(s.merged_reason, cause)
+            self.assertEqual(s.reason, cause or "failure")
+            self.assertEqual(s.remaining, 4 - t)
+            self.assertEqual(s.failures, 0)
+        for t in (4, 5):
+            s = engine.tick(t, 0, False, stage="Apart", earn_rp=0)
+            self.assertFalse(s.punishing)
+            self.assertEqual((s.reason, s.merged_reason), ("", ""))
+
+    def test_disabling_home_check_cancels_its_timer_but_preserves_failures(self):
+        engine = EventEngine({"failure": True, "failure_count": 2, "trip_count": 1})
+        engine.tick(0, 0, False, stage="Apart", earn_rp=0)
+        engine.tick(1, 0, False, stage="Residence", alert=1, earn_rp=5)
+        engine.tick(2, 0, False, stage="Apart", earn_rp=5)
+        self.assertEqual(engine.state.reason, "home")
+        engine.configure({**engine.settings, "home_rp_check": False})
+        self.assertFalse(engine.state.punishing)
+        s = engine.tick(3, 0, False, stage="Apart", earn_rp=5)
+        self.assertEqual((s.remaining, s.reason, s.failures), (0, "", 1))
+
+    def test_changing_one_threshold_preserves_other_progress(self):
+        engine = EventEngine({"failure": True, "failure_count": 3, "trip_count": 2})
+        engine.tick(0, 0, False, stage="Apart", earn_rp=0)
+        engine.tick(1, 0, False, stage="Residence", alert=1, earn_rp=5)
+        engine.tick(2, 0, False, stage="Apart", earn_rp=5)
+        self.assertEqual((engine.state.returns, engine.state.failures), (1, 1))
+        engine.configure({**engine.settings, "failure_count": 4})
+        self.assertEqual((engine.state.returns, engine.state.group_earned), (1, 5))
+        engine.tick(3, 0, False, stage="Residence", alert=1, earn_rp=8)
+        engine.configure({**engine.settings, "trip_count": 5})
+        self.assertEqual((engine.state.returns, engine.state.failures), (0, 1))
+
     def test_failure_threshold_fires_on_reaching_it(self):
         engine = EventEngine({**DEFAULTS, "failure": True, "failure_count": 3, "punish_seconds": 5})
         now = 0.0
@@ -400,7 +453,7 @@ class EventHudPacketTests(unittest.TestCase):
         self.assertEqual(f[6], "0.31 RP/s")
         self.assertIn("阈值 0.20", f[7])
         self.assertIn("距触发 6秒", f[7])
-        self.assertEqual(f[9], "回家 0/3")
+        self.assertEqual(f[9], "回家 0/2")
         self.assertIn("累计 2.0/100", f[10])
         self.assertEqual(f[11], "6.0")
         self.assertEqual(f[12], "1")       # six seconds left -> urgent
@@ -427,7 +480,7 @@ class EventHudPacketTests(unittest.TestCase):
         self.assertEqual(f[7], "不计时")
         self.assertEqual(f[11], "-1.0")
         self.assertEqual(f[12], "0")
-        self.assertEqual(f[9], "回家 1/3")
+        self.assertEqual(f[9], "回家 1/2")
         self.assertIn("累计 4.0/100", f[10])
 
     def test_urgent_switches_to_the_countdown_owner(self):
@@ -445,7 +498,7 @@ class EventHudPacketTests(unittest.TestCase):
         state = self.state(punishing=True, reason="can-stop", remaining=2, last_trip_earned=90)
         f = self.parts(event_hud_packet(1, self.settings(), state, True))
         self.assertEqual(f[7], "惩罚中")
-        self.assertEqual(f[9:11], ["回家 0/3", "累计 2.0/100 RP"])
+        self.assertEqual(f[9:11], ["回家 0/2", "累计 2.0/100 RP"])
         self.assertNotIn("惩罚中", f[10])
 
     def test_game_resets_session_earnings_on_departure(self):

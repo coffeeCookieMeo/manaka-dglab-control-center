@@ -24,7 +24,7 @@ def main():
                 if stage:
                     pkt = dict(stage=stage, sequence=seq, monotonicMs=int(10000+(time.monotonic()-start)*1000),
                                earnRp=earn, currentRp=200, heartRate=65, hudProtocol=3, eventHudProtocol=2,
-                               paused=False, gameOver=False, maxNpcAlert=0)
+                               paused=False, gameOver=False, maxNpcAlert=0, currentSaveSlot=3)
                     pkt.update(delta)
                     sock.sendto(json.dumps(pkt).encode(), ("127.0.0.1", link["input"]))
                 time.sleep(.06)
@@ -39,6 +39,8 @@ def main():
         phase("cut", .9, earn=5, paused=True)
         phase("resume", 1.8, earn=5)
         phase("alert", .8, earn=5, maxNpcAlert=1)
+        phase("alert_reset", .35, earn=5)
+        phase("refill", .55, earn=5, maxNpcAlert=1)
         phase("clear", .6, earn=10)
         phase("over", .8, earn=10, gameOver=True)
         phase("recover", 2.9, earn=10)
@@ -56,8 +58,23 @@ def main():
         phase("again", 5.8, earn=61)
         phase("lost", 1.6, "")
         phase("fresh", .8, "Apart", earn=61)
+        # Three failures overlap a low-rate event, without queuing another timer.
+        phase("edge_one", .5, earn=62, maxNpcAlert=1)
+        phase("edge_clear", .4, earn=62)
+        phase("edge_two", .5, earn=62, maxNpcAlert=1)
+        phase("low_again", 5.2, earn=62)
+        phase("overlap", .6, earn=62, maxNpcAlert=1)
+        phase("expired", 2.9, earn=62)
+        phase("partial", .5, earn=63, maxNpcAlert=1)
+        phase("before_slot", .55, "Apart", earn=63)
+        phase("new_slot", .6, earn=5, currentSaveSlot=4, maxNpcAlert=1)
+        phase("unseen_start", .6, "Apart", earn=5, currentSaveSlot=4)
+        phase("restart_trip", .6, earn=15, currentSaveSlot=4, maxNpcAlert=1)
+        seq = 0
+        start = time.monotonic()
+        phase("restarted", .65, "Apart", earn=15, currentSaveSlot=4)
         (root / "HIDE").touch()
-        phase("hide", .9, "Apart", earn=61)
+        phase("hide", .9, "Apart", earn=15, currentSaveSlot=4)
 
 
 if __name__ == "__main__":

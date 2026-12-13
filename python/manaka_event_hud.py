@@ -61,7 +61,7 @@ def build_packet(sequence: int, settings, state, visible: bool, *,
         target = float(settings["target_rp"])
         if home_check:
             title_b = f"失败惩罚 {value_b}"
-            value_b = f"回家 {state.returns}/{int(settings['failure_count'])}"
+            value_b = f"回家 {state.returns}/{int(settings['trip_count'])}"
         if punishing and reason in {"failure", "home"}:
             # The game draws the countdown separately from the failure box.
             meta_b = "惩罚中"

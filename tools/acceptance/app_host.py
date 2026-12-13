@@ -28,6 +28,7 @@ def main():
     app = QCoreApplication([])
     config = backend.config_path()
     config.parent.mkdir(parents=True, exist_ok=True)
+    link = json.loads((root / "link.json").read_text())
     settings = {
         "agreement_version": consent,
         "socket_protocol": "v4",
@@ -35,12 +36,12 @@ def main():
         "hard_cap": 10, "output_max": 3, "min_strength": 1,
         "events": {
             "can_stop": True, "rp_seconds": 5, "rp_rate": 0.1,
-            "failure": True, "failure_count": 2, "home_rp_check": True, "target_rp": 100,
+            "failure": True, "failure_count": 3 if link["source"] == "synthetic" else 2,
+            "home_rp_check": True, "trip_count": 2, "target_rp": 100,
             "punish_seconds": 3, "strength": 9, "coyote": True, "ovc": False, "hud": True,
         },
     }
     config.write_text(json.dumps(settings), encoding="utf-8")
-    link = json.loads((root / "link.json").read_text())
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

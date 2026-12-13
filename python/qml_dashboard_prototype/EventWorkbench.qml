@@ -235,12 +235,24 @@ Item {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        Hint { Layout.fillWidth: true; text: page.tr("每回家 " + page.draft.failure_count + " 次结算。累计 RP 必须超过 " + page.targetSetting + "，结算后重新累计。", "Every " + page.draft.failure_count + " returns, total RP must exceed " + page.targetSetting + ". The next group starts at zero.") }
+                        Hint { Layout.fillWidth: true; text: page.tr("每回家 " + page.draft.trip_count + " 次结算。累计 RP 必须超过 " + page.targetSetting + "，结算后重新累计。", "Every " + page.draft.trip_count + " returns, total RP must exceed " + page.targetSetting + ". The next group starts at zero.") }
                         Switch {
                             checked: page.draft.home_rp_check === true
                             enabled: page.draft.failure === true
                             onToggled: page.change("home_rp_check", checked)
                         }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: page.tr("每组回家次数", "Returns per group") }
+                        Item { Layout.fillWidth: true }
+                        Text { text: (page.draft.trip_count !== undefined ? page.draft.trip_count : 0) + page.tr(" 次", ""); color: page.theme.violet; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                    }
+                    Slider {
+                        Layout.fillWidth: true; from: 1; to: 99; stepSize: 1
+                        value: page.draft.trip_count !== undefined ? page.draft.trip_count : 1
+                        enabled: page.draft.failure === true && page.draft.home_rp_check === true
+                        onMoved: page.change("trip_count", Math.round(value))
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -256,12 +268,12 @@ Item {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: page.tr("失败次数 / 每组回家次数", "Failures / returns per group") }
+                        Label { text: page.tr("触发所需失败次数", "Failure threshold") }
                         Item { Layout.fillWidth: true }
-                        Text { text: (page.draft.failure_count !== undefined ? page.draft.failure_count : 0) + " 次"; color: page.theme.violet; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { text: (page.draft.failure_count !== undefined ? page.draft.failure_count : 0) + page.tr(" 次", ""); color: page.theme.violet; font.family: "Segoe UI"; font.pixelSize: 13; font.weight: Font.DemiBold }
                     }
                     Slider {
-                        Layout.fillWidth: true; from: 1; to: 20; stepSize: 1
+                        Layout.fillWidth: true; from: 1; to: 99; stepSize: 1
                         value: page.draft.failure_count !== undefined ? page.draft.failure_count : 1
                         enabled: page.draft.failure === true
                         onMoved: page.change("failure_count", Math.round(value))
@@ -283,7 +295,7 @@ Item {
                                 Layout.fillWidth: true; spacing: 2
                                 Text { text: page.tr("本组回家次数", "Returns in group"); color: page.theme.muted; font.family: "Microsoft YaHei UI"; font.pixelSize: 9 }
                                 Text {
-                                    text: page.returns + " / " + page.draft.failure_count
+                                    text: page.returns + " / " + page.draft.trip_count
                                     color: page.atHome ? page.theme.muted : page.theme.accent
                                     font.family: "Segoe UI"; font.pixelSize: 15; font.weight: Font.DemiBold
                                 }

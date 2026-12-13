@@ -88,6 +88,24 @@ class DeviceStandbyTests(unittest.TestCase):
             self.assertFalse(self.b.ovc_punish_level)
             self.assertEqual((self.b.current_output_a, self.b.current_output_b), (0, 0))
 
+    def test_event_session_change_without_timeout_clears_progress_and_held_alert(self):
+        self.b.saveEventSettings({"failure": True, "failure_count": 2, "trip_count": 2})
+        for changes in ({"currentSaveSlot": 4}, {"sequence": 1}, {"monotonicMs": 100}):
+            with self.subTest(changes=changes):
+                self.b.resetEventCounters()
+                for i, stage in enumerate(("Apart", "Residence", "Apart", "Residence")):
+                    self.receive_packet(currentSaveSlot=3, sequence=90+i, monotonicMs=10000+i*100,
+                                        stage=stage, earnRp=i, maxNpcAlert=int(i == 1))
+                self.assertEqual((self.b.event_state.failures, self.b.event_state.returns), (1, 1))
+                next_packet = dict(currentSaveSlot=3, sequence=94, monotonicMs=10400,
+                                   stage="Residence", earnRp=4, maxNpcAlert=1)
+                self.receive_packet(**{**next_packet, **changes})
+                self.assertEqual((self.b.event_state.failures, self.b.event_state.returns), (0, 0))
+                self.assertFalse(self.b.event_state.punishing)
+                self.receive_packet(currentSaveSlot=changes.get("currentSaveSlot", 3), sequence=95,
+                                    monotonicMs=10500, stage="Apart", earnRp=4)
+                self.assertEqual(self.b.event_state.returns, 0)
+
     def test_stale_trip_does_not_punish_on_reconnect_at_home(self):
         self.b.saveEventSettings({"failure": True, "failure_count": 1, "target_rp": 100})
         self.enable_both()
